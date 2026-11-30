@@ -3215,6 +3215,10 @@ applySkin(skinId);
 let mpUid=Math.random().toString(36).slice(2,10),mpLastCode='',mpWantGuest=false,mpRejoinT=null,mpJoining=false,mpLastSend=0,mpRole='',mpMyId=0,mpNext=1,mpPeers=[],mpHostDC=null,mpRemotes=new Map(),mpQ=[],mpApplying=false,mpSendT=0,mpTimeT=0,mpPending=null,mpOpenInvite=false,mpStatus='',mpAnswer='',mpOffer='';
 const mpOn=()=>!!mpRole;
 const RTC_CFG={iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun1.l.google.com:19302'}]};
+function mpCleanCode(c){c=String(c||'').trim();let m=/join=([A-Za-z0-9]{6})/i.exec(c);if(m)return m[1].toUpperCase();
+  const u=c.toUpperCase();const t=u.split(/[^A-Z0-9]+/).filter(x=>x);if(t.length&&t.join('').length===6)return t.join('');
+  const one=t.filter(x=>x.length===6&&!/[01IO]/.test(x)),dg=one.filter(x=>/\d/.test(x));if(dg.length)return dg[dg.length-1];if(one.length)return one[one.length-1];
+  return u.replace(/[^A-Z0-9]/g,'')}
 const mpEnc=o=>btoa(unescape(encodeURIComponent(JSON.stringify(o))));
 const mpDec=s=>{s=(s||'').trim();const i=s.indexOf('join=');if(i>=0)s=s.slice(i+5);const j=s.indexOf('answer=');if(j>=0)s=s.slice(j+7);return JSON.parse(decodeURIComponent(escape(atob(s.replace(/\s+/g,'')))))};
 function mpSend(dc,o){try{if(dc&&dc.readyState==='open')dc.send(JSON.stringify(o))}catch(e){}}
@@ -3315,7 +3319,7 @@ async function mpMakeOffer(){
     pr.on('disconnected',()=>{try{pr.reconnect()}catch(e){}})};
   tryId(0)}
 async function mpJoin(code){
-  code=(code||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+  code=mpCleanCode(code);
   if(code.length!==6){mpStatus='Enter the 6-character code.';renderMpPanel();return}
   if(mpJoining)return;mpJoining=true;mpStatus='Connecting…';renderMpPanel();
   try{await mpLoadPeerJS()}catch(e){mpJoining=false;mpStatus='Error: '+e.message;renderMpPanel();return}
@@ -3373,7 +3377,7 @@ function renderMpPanel(){
   const row=()=>{const r=document.createElement('div');r.className='mpRow';return r};
   if(mpStatus)add(div(mpStatus,'st'));
   const codeBox=()=>{const d=div(mpCode,'');d.style.cssText='font:700 40px monospace;letter-spacing:8px;text-align:center;background:#111;color:#9f9;border:3px solid #000;padding:10px;margin:8px 0;user-select:all';return d};
-  const joinBox=()=>{add(div('Join: enter the 6-character code'));const i=document.createElement('input');i.className='inp';i.maxLength=6;i.value=keep;i.placeholder='ABC123';i.autocapitalize='characters';i.style.cssText='width:100%;box-sizing:border-box;font:700 32px monospace;text-align:center;letter-spacing:6px;background:#111;color:#fff;border:3px solid #000;padding:8px;text-transform:uppercase';add(i);
+  const joinBox=()=>{add(div('Join: enter the 6-character code'));const i=document.createElement('input');i.className='inp';i.maxLength=80;i.value=keep;i.placeholder='ABC123';i.autocapitalize='characters';i.style.cssText='width:100%;box-sizing:border-box;font:700 32px monospace;text-align:center;letter-spacing:6px;background:#111;color:#fff;border:3px solid #000;padding:8px;text-transform:uppercase';add(i);
     const r=row();r.appendChild(mpB('Join','go',()=>{if(mpRole==='host'||mpRole==='guest'){mpRole='';mpPeers=[]}mpJoin(i.value)}));add(r)};
   if(state!=='playing'&&!mpRole){
     add(div('Play with friends over the internet. Create a world, then invite your friends.'));
@@ -5222,7 +5226,7 @@ function rmHost(code,onUp){
     if(!o)return;
     for(const gid of Object.keys(o)){if(handled.has(gid)||!/^g[a-z0-9]{3,12}$/.test(gid))continue;handled.add(gid);
       const s=o[gid]&&o[gid].s;if(typeof s==='string'&&s.length<30000)answer(gid,s)}};
-  beat();const i1=rmIv(beat,10000),i2=rmIv(poll,1200);
+  beat();const i1=rmIv(beat,10000),i2=rmIv(poll,1200);try{document.addEventListener('visibilitychange',()=>{if(alive&&!document.hidden)beat()})}catch(e){}
   return{stop}}
 // ---- guest: leave an offer, wait for the host's answer ----
 function rmJoin(code,onDC,onInfo){
@@ -5232,11 +5236,11 @@ function rmJoin(code,onDC,onInfo){
     try{
       let h=await fbReq(base+'/h');if(!h&&!over){await rmSleep(2000);h=await fbReq(base+'/h')}
       if(over)return;if(!h){onInfo('noroom');return}onInfo('room');
-      pc=new RTCPeerConnection(MPFB_RTC);const dc=pc.createDataChannel('bw');
+      pc=new RTCPeerConnection(MPFB_RTC);const dc=pc.createDataChannel('bw');pc.onconnectionstatechange=()=>{if(pc.connectionState==='failed'&&!connected&&!over)onInfo('ice')};
       dc.onopen=()=>{if(over)return;connected=true;over=true;try{fbReq(base+'/o/'+gid,'DELETE').catch(()=>{});fbReq(base+'/a/'+gid,'DELETE').catch(()=>{})}catch(e){}onDC(dc,pc)};
       await pc.setLocalDescription(await pc.createOffer());await mpGather(pc);if(over)return;
       await fbReq(base+'/o/'+gid,'PUT',{s:pc.localDescription.sdp});
-      for(let i=0;i<30&&!over;i++){await rmSleep(1000);let a=null;try{a=await fbReq(base+'/a/'+gid)}catch(e){}
+      for(let i=0;i<45&&!over;i++){await rmSleep(1000);let a=null;try{a=await fbReq(base+'/a/'+gid)}catch(e){}
         if(a&&typeof a.s==='string'){await pc.setRemoteDescription({type:'answer',sdp:a.s});break}}
     }catch(e){if(!over)onInfo('err')}
   })();
@@ -5258,22 +5262,28 @@ mpMakeOffer=async function(){
   // PeerJS in parallel (old route)
   (async()=>{try{await mpLoadPeerJS()}catch(e){return}
     if(gone)return;
-    const pr=new Peer('bw'+code,PCFG);pj=pr;
-    pr.on('open',()=>up());
-    pr.on('connection',conn=>{const dc=mpAdapt(conn);const peer={dc,id:0,name:'',host:false};mpPeers.push(peer);mpWire(dc,peer)});
-    pr.on('error',e=>{});
-    pr.on('disconnected',()=>{try{if(!gone)pr.reconnect()}catch(e){}})})();
+    const mk=()=>{if(gone)return;const pr=new Peer('bw'+code,PCFG);pj=pr;let rt=null;
+      pr.on('open',()=>up());
+      pr.on('connection',conn=>{const dc=mpAdapt(conn);const peer={dc,id:0,name:'',host:false};mpPeers.push(peer);mpWire(dc,peer)});
+      pr.on('error',e=>{});
+      pr.on('disconnected',()=>{if(gone||rt)return;rt=setInterval(()=>{if(gone||pr.destroyed||!pr.disconnected){clearInterval(rt);rt=null;return}try{pr.reconnect()}catch(e){}},4000)});
+      pr.on('close',()=>{if(rt){clearInterval(rt);rt=null}if(!gone)setTimeout(mk,3000)})};
+    mk();
+    document.addEventListener('visibilitychange',()=>{if(gone||document.hidden)return;try{if(pj&&pj.disconnected&&!pj.destroyed)pj.reconnect()}catch(e){}});
+  })();
   setTimeout(()=>{if(!shown&&!gone){comp.destroy();if(mpPeerObj===comp)mpPeerObj=null;mpStarting=false;mpRole='';mpStatus='Error: cannot reach the network servers (check internet / VPN)';renderMpPanel()}},14000);
 };
 // ---- join a world ----
 mpJoin=async function(code){
-  code=(code||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+  code=mpCleanCode(code);
   if(code.length!==6){mpStatus='Enter the 6-character code.';renderMpPanel();return}
   if(mpJoining)return;mpJoining=true;mpStatus='Connecting…';renderMpPanel();
   let won=false,fin=false,fbInfo='',pjFail='',pjDone=false,fbDone=false,fbj=null,pjPeer=null;
   const check=()=>{if(won||fin||!fbDone||!pjDone)return;fin=true;mpJoining=false;
-    mpStatus=(fbInfo==='noroom'&&(pjFail==='peer-unavailable'||pjFail==='load'||pjFail==='err'))?'Code not found. Check it and the host is online.'
-      :(fbInfo==='err'&&pjFail)?'Error: cannot reach the network servers (check internet / VPN).':'No answer. Check the code and that the host is online.';
+    mpStatus=(fbInfo==='noroom'&&(pjFail==='peer-unavailable'||pjFail==='load'||pjFail==='err'))?'Code not found. Check the 6 characters, and that the host still has the world open (host: Multiplayer / World Friends shows the current code).'
+      :(fbInfo==='err'&&pjFail)?'Error: cannot reach the network servers (check internet / VPN).'
+      :(fbInfo==='room'||fbInfo==='ice')?'The world was found, but the direct connection was blocked by a network. Try the same Wi-Fi or a phone hotspot, then join again.'
+      :'No answer. Check the code and that the host is online.';
     try{fbj&&fbj.stop()}catch(e){}try{pjPeer&&pjPeer.destroy()}catch(e){}renderMpPanel()};
   const win=(dc,pr,tag,pc)=>{
     if(won||fin){try{dc.close()}catch(e){}return}
@@ -5282,7 +5292,7 @@ mpJoin=async function(code){
     const peer={dc,host:true,name:'Host'};mpWire(dc,peer);mpSend(dc,{t:'hello',n:playerName,...mpSkinInfo()});
     mpStatus='Connected. Loading world…';renderMpPanel();
     if(tag==='fb'){try{pjPeer&&pjPeer.destroy()}catch(e){}}else{try{fbj&&fbj.stop()}catch(e){}}};
-  try{fbj=rmJoin(code,(dc,pc)=>win(dc,null,'fb',pc),i=>{if(i==='room'||i==='noroom'||i==='err'){fbInfo=i}if(i==='noroom'||i==='err'){fbDone=true;check()}})}catch(e){fbInfo='err';fbDone=true}
+  try{fbj=rmJoin(code,(dc,pc)=>win(dc,null,'fb',pc),i=>{if(i==='room'||i==='noroom'||i==='err'||i==='ice'){fbInfo=i}if(i==='noroom'||i==='err'||i==='ice'){fbDone=true;check()}})}catch(e){fbInfo='err';fbDone=true}
   (async()=>{
     try{await mpLoadPeerJS()}catch(e){pjFail='load';pjDone=true;check();return}
     try{
@@ -5290,7 +5300,7 @@ mpJoin=async function(code){
       pr.on('error',e=>{pjFail=e.type||'err';pjDone=true;check()});
       pr.on('open',()=>{const conn=pr.connect('bw'+code,{serialization:'raw',reliable:true});const dc=mpAdapt(conn);conn.on('open',()=>win(dc,pr,'pj'))})
     }catch(e){pjFail='err';pjDone=true;check()}})();
-  const t=setTimeout(()=>{fbDone=true;pjDone=true;check()},22000);if(t&&t.unref)t.unref()};
+  const t=setTimeout(()=>{fbDone=true;pjDone=true;check()},40000);if(t&&t.unref)t.unref()};
 
 /* ================= DESERT RUINS + WORLD DAY counter + no precipitation in deserts ================= */
 // ---- ruined desert houses with loot chests ----
@@ -7236,13 +7246,47 @@ const tr=(en,ru)=>{try{return LANG==='ru'?ru:en}catch(e){return en}};
 const nm=id=>{try{return iname(id)}catch(e){return'#'+id}};
 const lsG=(k,d)=>{try{const v=localStorage.getItem(k);return v===null?d:JSON.parse(v)}catch(e){return d}};
 const lsS=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
-let coins=+lsG('bw-coins',0)||0;
-const coinSet=v=>{coins=Math.max(0,Math.floor(v));lsS('bw-coins',coins)};
+// progress (coins, opened advent days, daily-gift streak) is kept per device AND in the Google account (Firebase) when signed in
+const SKEY='bw-shop2';
+let S=lsG(SKEY,null);
+if(!S||typeof S!=='object'){S={coins:+lsG('bw-coins',0)||0,adv:{},daily:{last:'',streak:0},synced:0,owner:''};
+  try{for(let y=2024;y<=2035;y++){const a=lsG('bw-advent-'+y,null);if(Array.isArray(a)&&a.length)S.adv[y]=a}}catch(e){}}
+S.adv=S.adv||{};S.daily=S.daily||{last:'',streak:0};S.synced=+S.synced||0;S.owner=S.owner||'';
+let coins=Math.max(0,Math.floor(+S.coins||0)),syncState='',syncP=null,syncTimer=0,onSync=null;
+const saveS=()=>{S.coins=coins;lsS(SKEY,S)};
+const coinSet=v=>{coins=Math.max(0,Math.floor(v));saveS();queueSync()};
+const acct=()=>{try{return gProfile&&gProfile.sub?gProfile.sub:''}catch(e){return''}};
+const uniq=(a,b)=>[...new Set([...(Array.isArray(a)?a:[]),...(Array.isArray(b)?b:[])])].map(Number).filter(n=>n>=1&&n<=31).sort((x,y)=>x-y);
+function mergeDaily(a,b){a=a||{last:'',streak:0};b=b||{last:'',streak:0};const k=x=>{const m=/^(\d+)-(\d+)-(\d+)$/.exec(x||'');return m?+m[1]*10000+ +m[2]*100+ +m[3]:0};return k(a.last)>=k(b.last)?{last:a.last||'',streak:+a.streak||0}:{last:b.last||'',streak:+b.streak||0}}
+function syncNow(){
+  if(syncP)return syncP;const sub=acct();
+  if(!sub){syncState=S.owner?'':'guest';return Promise.resolve()}
+  syncP=(async()=>{try{
+    let cl=await fbReq('/shop/'+encodeURIComponent(sub),'GET');cl=(cl&&typeof cl==='object')?cl:{};
+    if(S.owner&&S.owner!==sub){coins=0;S.synced=0;S.adv={};S.daily={last:'',streak:0}}       // another account on this device: start from that account's data
+    S.owner=sub;
+    const adv={};const ys=new Set([...Object.keys(S.adv||{}),...Object.keys(cl.adv||{})]);for(const y of ys)adv[y]=uniq((cl.adv||{})[y],(S.adv||{})[y]);
+    const merged={coins:Math.max(0,Math.floor((+cl.coins||0)+(coins-S.synced))),adv,t:Date.now()};
+    await fbReq('/shop/'+encodeURIComponent(sub),'PUT',merged);
+    coins=merged.coins;S.synced=merged.coins;S.adv=merged.adv;saveS();syncState='ok'}
+  catch(e){syncState='off'}
+  finally{syncP=null;try{if(onSync)onSync()}catch(e){}}})();return syncP}
+function queueSync(){if(!acct())return;clearTimeout(syncTimer);syncTimer=setTimeout(syncNow,1200)}
+const withSync=fn=>{if(!acct()){fn();return}Promise.race([syncNow(),new Promise(r=>setTimeout(r,4000))]).then(fn,fn)};
+onSync=()=>{try{badges();if(shopP&&shopP.style.display==='block')renderShop();if(advP&&advP.style.display==='block')renderAdv()}catch(e){}};
+setTimeout(syncNow,1500);setInterval(syncNow,60000);try{window.addEventListener('online',()=>syncNow())}catch(e){}
+try{const _gs=gSignedIn;gSignedIn=function(){const r=_gs.apply(this,arguments);setTimeout(syncNow,400);return r}}catch(e){}
+function acctLine(par){const sub=acct();let t,c='#bbb';
+  if(!sub){t=tr('Not signed in: coins are saved on this device only. Sign in with Google (Settings → Account) to save them in your account.','Вы не вошли: монеты хранятся только на этом устройстве. Войдите через Google (Настройки → Аккаунт), чтобы сохранять их в аккаунте.')}
+  else if(syncState==='ok'){t=tr('☁ Saved in your account','☁ Сохранено в вашем аккаунте');c='#8fe58f'}
+  else if(syncState==='off'){t=tr('☁ Account server not reachable here: saved on this device, will sync later','☁ Сервер аккаунта недоступен: сохранено на устройстве, синхронизируется позже');c='#ffb86b'}
+  else t=tr('☁ Syncing with your account…','☁ Синхронизация с аккаунтом…');
+  const d=el('div','sub',t,par);d.style.color=c;d.style.fontSize='11px'}
 // ---------- UI shell ----------
 const css=document.createElement('style');
 css.textContent=`#tShop,#tAdv{width:40px;height:40px;top:calc(8px + env(safe-area-inset-top,0px));font-size:11px;padding:0}
 #tShop{left:calc(max(10px,env(safe-area-inset-left,0px)) + 230px)}#tAdv{left:calc(max(10px,env(safe-area-inset-left,0px)) + 276px)}
-#tAdv.dot::after{content:"";position:absolute;right:2px;top:2px;width:11px;height:11px;border-radius:50%;background:#ff3b3b;border:2px solid #fff;animation:bwpulse 1.2s infinite}
+#tAdv.dot::after,#mAdv.dot::after{content:"";position:absolute;right:2px;top:2px;width:11px;height:11px;border-radius:50%;background:#ff3b3b;border:2px solid #fff;animation:bwpulse 1.2s infinite}
 @keyframes bwpulse{50%{transform:scale(1.25)}}
 .bwP{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(95vw,520px);max-height:90vh;overflow:auto;background:rgba(24,24,28,.97);border:3px solid #000;box-shadow:0 0 0 3px #777;color:#fff;padding:12px;z-index:90;display:none;font-family:var(--font,monospace);-webkit-overflow-scrolling:touch}
 .bwP h3{margin:0 0 6px;font-size:18px;text-align:center}.bwP .sub{text-align:center;font-size:12px;opacity:.85;margin-bottom:8px}
@@ -7259,6 +7303,7 @@ css.textContent=`#tShop,#tAdv{width:40px;height:40px;top:calc(8px + env(safe-are
 .adD{aspect-ratio:1;border:3px solid #000;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:15px;cursor:pointer;touch-action:manipulation;background:#3b3b44;color:#aaa;position:relative;user-select:none}
 .adD small{font-size:9px}.adD.ready{background:#b3222b;color:#fff;box-shadow:inset 0 0 0 2px #ff8d8d,0 0 8px #ff4a4a;animation:bwpulse 1.4s infinite}
 .adD.done{background:#245c2b;color:#bff0c1}.adD.today{outline:3px solid #ffd23f}
+#advPanel .adClock{white-space:pre-line;text-align:center;font-size:13px;color:#ffd23f;background:#2a2410;border:2px solid #000;padding:6px;margin:4px 0}
 .adBox{background:rgba(255,255,255,.07);border:2px solid #000;padding:8px;margin-top:6px;font-size:13px;min-height:20px}
 @media (max-width:520px){.adD{font-size:13px}}`;
 (document.head||document.body||document.documentElement).appendChild(css);
@@ -7269,14 +7314,20 @@ try{shopP=mkPanel('shopPanel');advP=mkPanel('advPanel')}catch(e){}
 const el=(t,c,txt,par)=>{const e=document.createElement(t);if(c)e.className=c;if(txt!==undefined)e.textContent=txt;if(par)par.appendChild(e);return e};
 const btn=(txt,cls,fn,par)=>{const b=el('button','bwBtn '+(cls||''),txt,par);b.type='button';b.addEventListener('click',e=>{e.stopPropagation();fn(b)});b.addEventListener('touchstart',e=>e.stopPropagation(),{passive:true});return b};
 const snd=k=>{try{sfx(k)}catch(e){}};
-function giveItem(id,n){let left=0;try{left=addItem(id,n)||0}catch(e){left=n}if(left>0){try{spawnDrop(id,left,P.x,P.y+1,P.z)}catch(e){}}}
+const live=()=>state==='playing'||state==='paused'||state==='dead';
+const pend=()=>{const a=lsG('bw-pending',[]);return Array.isArray(a)?a:[]};
+function deliverPending(){if(!live())return;const a=pend();if(!a.length)return;lsS('bw-pending',[]);let k=0;for(const[id,n]of a){giveItem(id,n);k++}try{toast(tr('Added to inventory: '+k+' stack(s) from Shop / Advent','В инвентарь добавлено: '+k+' (магазин / адвент)'))}catch(e){}}
+function giveItem(id,n){if(!live()){const a=pend();const q=a.find(x=>x[0]===id);if(q)q[1]+=n;else a.push([id,n]);lsS('bw-pending',a);try{toast(tr('Will be added when you enter a world','Будет выдано при входе в мир'))}catch(e){}return}
+  let left=0;try{left=addItem(id,n)||0}catch(e){left=n}if(left>0){try{spawnDrop(id,left,P.x,P.y+1,P.z)}catch(e){}}}
 function icon(id,n,par){const d=el('div','shIc','',par);try{paintSlot(d,{id,n:n||1,d:0})}catch(e){}return d}
 function openUI(kind,panel,render){
+  if(state==='menu'&&panel){if(panel.style.display==='block'){panel.style.display='none';return}shopP.style.display=advP.style.display='none';panel.style.display='block';render();snd('open');return}
   if(state!=='playing'||(uiOpen&&uiKind!==kind)||!panel)return;
   if(uiOpen&&uiKind===kind){closeUI();return}
   uiOpen=true;uiKind=kind;try{clearInput()}catch(e){}try{if(document.pointerLockElement)document.exitPointerLock()}catch(e){}
   panel.style.display='block';render();snd('open')}
 function closePanel(kind,panel){panel.style.display='none';if(uiOpen&&uiKind===kind){uiOpen=false;uiKind='';snd('close');if(state==='playing')try{lockPointer()}catch(e){}}}
+
 // ---------- SHOP ----------
 const B_=k=>B[k]||0;
 const SHOP={
@@ -7294,10 +7345,12 @@ function renderShop(){
   const p=shopP;p.textContent='';
   const h=el('h3','',tr('Shop','Магазин'),p);el('span','bwCoin','● '+coins,h);
   el('div','sub',tr('Earn coins from the Advent Calendar and by selling items.','Монеты — из адвент-календаря и за продажу предметов.'),p);
+  acctLine(p);
   const tabs=el('div','bwTabs',undefined,p);const tn=TABN();
   for(const k of['candy','food','blocks','items','sell']){const b=btn(tn[k],shTab===k?'on':'',()=>{shTab=k;renderShop()},tabs);b.classList.add('bwTab');if(shTab===k)b.classList.add('on')}
   const list=el('div','',undefined,p);
-  if(shTab==='sell'){
+  if(shTab==='sell'&&!live())el('div','sub',tr('Selling works inside a world (it uses your inventory).','Продажа работает внутри мира (из инвентаря).'),list);
+  else if(shTab==='sell'){
     let any=false;
     for(let i=0;i<36;i++){const s=inv[i];if(!s||!SELLV[s.id])continue;any=true;const pr=SELLV[s.id];
       const r=el('div','shRow',undefined,list);icon(s.id,s.n,r);el('div','shNm',nm(s.id),r);el('div','shPr','+'+pr+' ●',r);
@@ -7312,8 +7365,8 @@ function buy(id,pr,n){const c=pr*n;if(coins<c){try{toast(tr('Not enough coins','
   coinSet(coins-c);giveItem(id,n);snd('pop');try{toast('+'+n+' '+nm(id))}catch(e){}renderShop()}
 function sell(i,n){const s=inv[i];if(!s||!SELLV[s.id])return;n=Math.min(n,s.n);coinSet(coins+SELLV[s.id]*n);s.n-=n;if(s.n<=0)inv[i]=null;
   try{refreshHotbar();if(!inv[sel])updateHeld()}catch(e){}snd('pop');renderShop()}
-function openShop(){openUI('shop',shopP,renderShop)}
-function closeShop(){closePanel('shop',shopP)}
+function openShop(){openUI('shop',shopP,renderShop);syncNow()}
+function closeShop(){if(state==='menu')shopP.style.display='none';else closePanel('shop',shopP)}
 // ---------- ADVENT CALENDAR ----------
 const G=(c,...it)=>({c,it});
 const GIFTS=[null,
@@ -7324,18 +7377,36 @@ const GIFTS=[null,
  G(100,[B_('PRES_GOLD'),2],[198,10],[199,10]),G(150,[IT.DIAM,3],[B_('XSTAR'),2],[198,12]),
  G(40,[B_('GINGER'),8]),G(45,[B_('TINSEL_G'),8]),G(50,[IT.DIAM,1],[IT.EMER,2]),G(50,[B_('CONFETTI'),10]),G(60,[B_('PRES_GOLD'),1],[199,10]),
  G(200,[B_('NY2027'),2],[IT.DIAM,4],[198,15])];
-const advNow=()=>{const n=new Date();return{y:n.getFullYear(),m:n.getMonth(),d:n.getDate(),n}};
+const OPEN_H=0;   // doors open at midnight (00:00 device time)
+const advNow=()=>{const n=new Date(),sh=new Date(n.getTime()-OPEN_H*36e5);return{y:sh.getFullYear(),m:sh.getMonth(),d:sh.getDate(),n}};
 const advKey=y=>'bw-advent-'+y;
-const claimed=y=>{const a=lsG(advKey(y),[]);return Array.isArray(a)?a:[]};
+const claimed=y=>{const a=S.adv[y];return Array.isArray(a)?a.slice():[]};
 function advReady(){const t=advNow();if(t.m!==11)return[];const c=claimed(t.y),r=[];for(let d=1;d<=Math.min(31,t.d);d++)if(!c.includes(d))r.push(d);return r}
-let advLast=null;
+let advLast=null,advClockEl=null,advDayShown=0,advMonthShown=-1;
+const pad2=n=>String(n).padStart(2,'0');
+const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+function tickAdv(){
+  if(!advClockEl||!advP||advP.style.display!=='block')return;
+  const t=advNow(),n=t.n;
+  if((t.m===11?t.d:0)!==advDayShown||t.m!==advMonthShown){renderAdv();return}   // a new door just opened (midnight) or the month changed
+  let target,label;
+  if(t.m===11){
+    if(t.d>=31){advClockEl.textContent=tr('Now: ','Сейчас: ')+n.getDate()+' '+MON[n.getMonth()]+' '+n.getFullYear()+', '+pad2(n.getHours())+':'+pad2(n.getMinutes())+':'+pad2(n.getSeconds())+' · '+tr('last door: Dec 31','последняя дверца: 31 декабря');return}
+    target=new Date(t.y,11,t.d+1,OPEN_H);label=tr('Next door (Dec '+(t.d+1)+') opens in','Следующая дверца ('+(t.d+1)+' дек.) откроется через')}
+  else{target=new Date(t.y,11,1,OPEN_H);label=tr('Calendar opens (Dec 1) in','Календарь откроется (1 дек.) через')}
+  let ms=Math.max(0,target-n);const d=Math.floor(ms/864e5);ms-=d*864e5;const h=Math.floor(ms/36e5);ms-=h*36e5;const m=Math.floor(ms/6e4);ms-=m*6e4;const sc=Math.floor(ms/1e3);
+  advClockEl.textContent=tr('Now: ','Сейчас: ')+n.getDate()+' '+MON[n.getMonth()]+' '+n.getFullYear()+', '+pad2(n.getHours())+':'+pad2(n.getMinutes())+':'+pad2(n.getSeconds())+'\n'+label+' '+d+tr(' d ',' д ')+pad2(h)+tr(' h ',' ч ')+pad2(m)+tr(' min ',' мин ')+pad2(sc)+tr(' s',' с');
+}
+setInterval(tickAdv,1000);
 function renderAdv(){
   const p=advP;p.textContent='';const t=advNow(),inDec=t.m===11,c=claimed(t.y);
   const h=el('h3','',tr('Advent Calendar','Адвент-календарь')+' '+t.y,p);el('span','bwCoin','● '+coins,h);
   let sub;
   if(inDec)sub=tr('Today is December '+t.d+'. One gift every day, 1–31 December. Missed days can still be opened.','Сегодня '+t.d+' декабря. Подарок каждый день с 1 по 31 декабря. Пропущенные дни можно открыть.');
-  else{const days=Math.ceil((new Date(t.y,11,1)-t.n)/864e5);sub=days>0?tr('The calendar opens on December 1 — in '+days+' day(s)!','Календарь откроется 1 декабря — через '+days+' дн.!'):tr('See you next December!','До следующего декабря!')}
+  else{const days=Math.ceil((new Date(t.y,11,1,OPEN_H)-t.n)/864e5);sub=days>0?tr('The calendar opens on December 1 — in '+days+' day(s)!','Календарь откроется 1 декабря — через '+days+' дн.!'):tr('See you next December!','До следующего декабря!')}
   el('div','sub',sub,p);
+  advClockEl=el('div','adClock',undefined,p);advDayShown=inDec?t.d:0;advMonthShown=t.m;tickAdv();
+  acctLine(p);
   const g=el('div','adGrid',undefined,p);
   for(let d=1;d<=31;d++){
     const done=c.includes(d),ready=inDec&&d<=t.d&&!done;
@@ -7349,18 +7420,21 @@ function renderAdv(){
     el('span','shPr','+'+advLast.c+' ●',r)}
   else el('div','',inDec?tr('Tap a glowing door to open your gift!','Нажмите на светящуюся дверцу, чтобы открыть подарок!'):tr('Doors are locked until December.','Дверцы закрыты до декабря.'),box);
   const f=el('div','bwTabs',undefined,p);
-  const rd=advReady();if(rd.length>1)btn(tr('Open all ('+rd.length+')','Открыть все ('+rd.length+')'),'go',()=>{for(const d of rd)claimDay(d,true);renderAdv()},f);
+  const rd=advReady();if(rd.length>1)btn(tr('Open all ('+rd.length+')','Открыть все ('+rd.length+')'),'go',()=>{withSync(()=>{for(const d of rd)claimDay0(d,true);renderAdv()})},f);
   btn(tr('Shop','Магазин'),'',()=>{closeAdv();openShop()},f);btn(tr('Close','Закрыть'),'',closeAdv,f)}
 function claimDay(d,quiet){
+  if(acct()&&!quiet){withSync(()=>claimDay0(d,quiet));return}
+  claimDay0(d,quiet)}
+function claimDay0(d,quiet){
   const t=advNow();
   if(t.m!==11){try{toast(tr('The calendar opens on December 1','Календарь откроется 1 декабря'))}catch(e){}return}
   if(d>t.d){try{toast(tr('This door opens on December '+d,'Эта дверца откроется '+d+' декабря'))}catch(e){}return}
   const c=claimed(t.y);if(c.includes(d)){if(!quiet)try{toast(tr('Already opened','Уже открыто'))}catch(e){}return}
-  const gf=GIFTS[d];if(!gf)return;c.push(d);lsS(advKey(t.y),c);
+  const gf=GIFTS[d];if(!gf)return;c.push(d);S.adv[t.y]=c;saveS();
   const items=gf.it.filter(q=>q[0]);for(const[id,n]of items)giveItem(id,n);coinSet(coins+gf.c);
-  advLast={d,c:gf.c,it:items};snd('pop');advBadge();if(!quiet)renderAdv()}
-function openAdv(){openUI('adv',advP,renderAdv)}
-function closeAdv(){closePanel('adv',advP)}
+  advLast={d,c:gf.c,it:items};snd('pop');advBadge();queueSync();if(!quiet)renderAdv()}
+function openAdv(){openUI('adv',advP,renderAdv);syncNow()}
+function closeAdv(){if(state==='menu')advP.style.display='none';else closePanel('adv',advP)}
 // ---------- HUD buttons, badge, keys ----------
 let tShop=null,tAdv=null;
 try{
@@ -7368,22 +7442,105 @@ try{
     b.addEventListener('touchstart',e=>{e.preventDefault();e.stopPropagation();fn()},{passive:false});b.addEventListener('click',e=>{e.stopPropagation();fn()});return b};
   tShop=mkT('tShop',tr('Shop','Shop'),openShop);tAdv=mkT('tAdv','🎁',openAdv);
 }catch(e){}
-function advBadge(){try{if(tAdv)tAdv.classList.toggle('dot',advReady().length>0)}catch(e){}}
+function advBadge(){try{if(tAdv)tAdv.classList.toggle('dot',advReady().length>0)}catch(e){}try{advBadge2()}catch(e){}}
+function badges(){advBadge()}
 setInterval(advBadge,30000);setTimeout(advBadge,1500);
 try{document.addEventListener('keydown',e=>{if(state!=='playing'||e.repeat)return;
   if(e.code==='KeyB'){if(!uiOpen||uiKind==='shop'){e.preventDefault();openShop()}}
   else if(e.code==='KeyG'){if(!uiOpen||uiKind==='adv'){e.preventDefault();openAdv()}}})}catch(e){}
 {const _cu=closeUI;closeUI=function(){if(uiOpen&&uiKind==='shop'){closeShop();return}if(uiOpen&&uiKind==='adv'){closeAdv();return}_cu()}}
-{const _sw=startWorld;startWorld=function(){const r=_sw.apply(this,arguments);setTimeout(advBadge,800);return r}}
+{const _sw=startWorld;startWorld=function(){const r=_sw.apply(this,arguments);setTimeout(advBadge,800);setTimeout(deliverPending,1500);return r}}
+
+// ---- main-menu buttons ----
+let mAdv=null;
+try{const bs=document.getElementById('bSettings');if(bs&&bs.parentElement){
+  const row=document.createElement('div');row.style.cssText='display:flex;gap:8px;width:100%';
+  const mk=(id,txt,fn)=>{const b=document.createElement('button');b.className='btn';b.type='button';b.id=id;b.textContent=txt;b.style.cssText='flex:1;min-width:0;width:auto;position:relative;padding-left:6px;padding-right:6px';row.appendChild(b);b.addEventListener('click',fn);return b};
+  mk('mShop','Shop',()=>{if(state==='menu')openUI('shop',shopP,renderShop)});mAdv=mk('mAdv','Advent 🎁',()=>{if(state==='menu')openUI('adv',advP,renderAdv)});
+  bs.parentElement.insertBefore(row,bs)}}catch(e){}
+function advBadge2(){try{if(mAdv)mAdv.classList.toggle('dot',advReady().length>0)}catch(e){}}
+setInterval(()=>{advBadge2();deliverPending()},5000);setTimeout(advBadge2,800);
 
 // pause-menu entries (PC has no on-screen buttons) + first-run hint
 try{const ps=document.getElementById('bPSettings');if(ps&&ps.parentElement){
   const mk=(id,txt,fn)=>{const b=document.createElement('button');b.className='btn';b.type='button';b.id=id;b.textContent=txt;ps.parentElement.insertBefore(b,ps);b.addEventListener('click',()=>{try{resume()}catch(e){}setTimeout(fn,60)})};
   mk('bPShop',tr('Shop (B)','Магазин (B)'),openShop);mk('bPAdv',tr('Advent Calendar (G)','Адвент-календарь (G)'),openAdv)}}catch(e){}
 {const _sw2=startWorld;startWorld=function(){const r=_sw2.apply(this,arguments);try{if(!lsG('bw-shop-hint',false)){lsS('bw-shop-hint',true);setTimeout(()=>{try{toast(tr('New: Shop and Advent Calendar (top buttons, or keys B / G)','Новое: Магазин и Адвент-календарь (кнопки сверху или клавиши B / G)'))}catch(e){}},4000)}}catch(e){}return r}}
-FX_SHOP={open:openShop,adv:openAdv,coins:()=>coins,setCoins:coinSet,claim:claimDay,ready:advReady,gifts:GIFTS};
+FX_SHOP={S:()=>S,sync:syncNow,open:openShop,adv:openAdv,coins:()=>coins,setCoins:coinSet,claim:claimDay,ready:advReady,gifts:GIFTS};
 }
 var FX_SHOP;
+
+/* ===== New Year menu music: Auld Lang Syne + Jingle Bells chorus (both public domain), bells + pad + sleigh bells ===== */
+const NYM={q:[],next:0,seg:0,on:false};
+{
+  const ALS_A=[[-5,1,'p'],[0,1.5],[0,.5],[0,1],[4,1],[2,1.5],[0,.5],[2,1],[4,1],[0,1.5],[0,.5],[4,1],[7,1],[9,4]];
+  const ALS_B=[[-5,1,'p'],[9,1.5],[7,.5],[4,1],[4,1],[2,1.5],[0,.5],[2,1],[4,1],[0,1.5],[-3,.5],[-3,1],[-5,1],[0,4]];
+  const JB=[[4,1],[4,1],[4,2],[4,1],[4,1],[4,2],[4,1],[7,1],[0,1.5],[2,.5],[4,4],
+            [5,1],[5,1],[5,1.5],[5,.5],[5,1],[4,1],[4,1],[4,.5],[4,.5],[4,1],[2,1],[2,1],[4,1],[2,2],[7,2],[0,4]];
+  // chords per bar: [semitone root rel. melody base, minor?]
+  const CH_A=[[0],[-5],[0],[-3,1]], CH_B=[[0],[-5],[0],[0]];
+  const CH_J=[[0],[0],[0],[0],[5],[0],[-5],[-5],[0]];
+  const PENT=[0,2,4,7,9];
+  function seg(kind){
+    const q=NYM.q,t0=NYM.next;let bt,f0,melody,ch,len,pick=0;
+    if(kind===2){bt=.46;f0=523.25;melody=JB;ch=CH_J;len=36}
+    else{bt=.78;f0=349.23;melody=kind===0?ALS_A:ALS_B;ch=kind===0?CH_A:CH_B;pick=1;len=17}
+    const fr=s=>f0*Math.pow(2,s/12);
+    let b=0;
+    for(const n of melody){
+      const s=n[0],d=n[1];
+      if(n[2]==='p'){q.push([t0,'b',fr(s),d*bt,.12]);b+=d;continue}
+      q.push([t0+b*bt,'b',fr(s),d*bt,.13]);b+=d;
+    }
+    // pad chords + bass, one per bar
+    ch.forEach((c,i)=>{
+      const t=t0+(pick+i*4)*bt,r=fr(c[0])/2,third=c[1]?3:4;
+      for(const iv of [0,third,7])q.push([t,'p',r*Math.pow(2,iv/12),bt*4,.032]);
+      q.push([t,'k',r/2,bt*3.6,.085]);
+      q.push([t+bt*2,'k',r/2*1.5,bt*1.6,.05]);
+    });
+    // sparkle chimes
+    for(let i=0;i<len;i++)if(Math.random()<.3)q.push([t0+(i+.5)*bt,'b',fr(PENT[(Math.random()*5)|0]+24),bt*2,.035]);
+    // sleigh bells for the Jingle Bells part
+    if(kind===2)for(let i=0;i<len*2;i++)q.push([t0+i*bt/2,'s',0,.07,i%2?.05:.085]);
+    NYM.next=t0+len*bt;
+  }
+  function play(e){
+    const t=e[0],k=e[1],f=e[2],d=e[3],v=e[4];
+    if(k==='b'){
+      const dd=Math.min(d+.9,3);
+      for(const [m,vv,dc] of [[1,1,dd],[2.756,.22,dd*.45],[5.4,.08,dd*.25]]){
+        const o=AC.createOscillator(),g=AC.createGain();o.type='sine';o.frequency.value=f*m;
+        g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(v*vv,t+.006);g.gain.exponentialRampToValueAtTime(.0001,t+dc);
+        o.connect(g);g.connect(Music.inp);o.start(t);o.stop(t+dc+.05);
+      }
+    }else if(k==='p')mnote(f,t,d,v,'sine');
+    else if(k==='k')mnote(f,t,d,v,'triangle');
+    else if(k==='s'&&noiseBuf){
+      const s=AC.createBufferSource(),h=AC.createBiquadFilter(),g=AC.createGain();
+      s.buffer=noiseBuf;h.type='highpass';h.frequency.value=6500;
+      g.gain.setValueAtTime(v,t);g.gain.exponentialRampToValueAtTime(.0001,t+d);
+      s.connect(h);h.connect(g);g.connect(Music.inp);s.start(t,Math.random()*.5,d+.05);
+    }
+  }
+  const _mt=musicTick;
+  musicTick=function(){
+    if(!AC||!Music.on)return;
+    if(Music.mode!=='menu'){if(NYM.on){NYM.on=false;NYM.q.length=0}return _mt.apply(this,arguments)}
+    if(vol.mus<.01)return;
+    if(!NYM.on){NYM.on=true;NYM.q.length=0;NYM.next=AC.currentTime+.5;NYM.seg=0}
+    const now=AC.currentTime;
+    if(NYM.next<now-1)NYM.next=now+.2;
+    while(NYM.q.length<1||NYM.next<now+1.2){
+      if(NYM.q.length>400)break;
+      seg(NYM.seg);NYM.seg=(NYM.seg+1)%3;
+      if(NYM.q.length>0)break;
+    }
+    NYM.q.sort((a,b)=>a[0]-b[0]);
+    while(NYM.q.length&&NYM.q[0][0]<now+.7){const e=NYM.q.shift();if(e[0]>now-.3)play(e)}
+  };
+  window.NYM=NYM;
+}
 
 // ================= TEXTURE PACKS: menu screen, built-in packs, .zip (Minecraft resource pack) import =================
 const TP={W:atlasCanvas.width,H:atlasCanvas.height,cur:'default',user:[],items:{},tiles:null,busy:false,mem:[]};
