@@ -807,7 +807,7 @@ let toastTimer=0;
 function toast(m){const e=$('toast');e.textContent=m;e.style.opacity=1;clearTimeout(toastTimer);toastTimer=setTimeout(()=>e.style.opacity=0,2200)}
 
 /* ================= ITEMS / TOOLS / INVENTORY DATA ================= */
-const GAME_VERSION='1.2.2 Snapshot 3';
+const GAME_VERSION='1.2.2 Snapshot 2';
 const IT={STICK:100,COAL:101,WPICK:102,SPICK:103,WAXE:104,SAXE:105,WSHOV:106,SSHOV:107,WSWORD:108,SSWORD:109,IRON:110,GOLD:111,DIAM:112,COPPER:113,LAPIS:114,EMER:115,REDS:116,MUTTON:117,APPLE:118,BRICK:119,IPICK:120,IAXE:121,ISHOV:122,ISWORD:123,DPICK:124,DAXE:125,DSHOV:126,DSWORD:127};
 const TOOLS={};
 [[IT.WPICK,'pick','wood',2.6,60,3],[IT.SPICK,'pick','stone',4.6,132,4],[IT.WAXE,'axe','wood',2.6,60,4],[IT.SAXE,'axe','stone',4.6,132,5],
@@ -1198,8 +1198,8 @@ function runCommand(line){
     case'name':if(a[0]){playerName=a.join(' ').slice(0,16);try{localStorage.setItem('bw-name',playerName)}catch(e){}sys(fmt('nameSet',{n:playerName}))}else err('/name <text>');break;
     case'me':chatMsg('* '+playerName+' '+a.join(' '),'',false);break;
     case'summon':{
-      const t=(a[0]||'').toLowerCase()==='beetle'?'beetle':(a[0]||'').toLowerCase()==='shade'?'shade':null;
-      if(!t){err('/summon <shade|beetle>');break}
+      const t=summonType(a[0]);
+      if(!t){err('/summon <shade|beetle|skeleton|creeper|enderman|hoglin|blaze|magma|zpiglin|ghast>');break}
       spawnMob(t,P.x-Math.sin(P.yaw)*3,P.y+.2,P.z-Math.cos(P.yaw)*3);sys(fmt('summoned',{m:t}));break}
     default:err(TX('unknownCmd'));
   }
@@ -1354,7 +1354,7 @@ function explode(cx,cy,cz,r){
   spawnColorParticles(cx+.5,cy+.5,cz+.5,1,.62,.15,70,r*.9);spawnColorParticles(cx+.5,cy+.5,cz+.5,.35,.33,.33,40,r*1.1);
   for(const a of[-R,R])for(const c of[-R,R])remeshDirtyNear(cx+a,cz+c);remeshDirtyNear(cx,cz);
   const dp=Math.hypot(P.x-(cx+.5),P.y+.9-(cy+.5),P.z-(cz+.5)),rr=r*2.1;
-  if(dp<rr&&state==='playing'){
+  if(dp<rr&&state==='playing'&&gameMode!=='creative'){
     const k=1-dp/rr,dx=P.x-(cx+.5),dz=P.z-(cz+.5),dl=Math.hypot(dx,dz)||1;
     P.vx+=dx/dl*k*14;P.vz+=dz/dl*k*14;P.vy=Math.max(P.vy,k*11);kbT=.35;P.onGround=false;
     if(gameMode==='survival')hurtB(Math.max(1,Math.round(k*16)),cx+.5,cz+.5);dmgFlash=Math.max(dmgFlash,k);
@@ -2350,7 +2350,7 @@ function arrowTick(dt){
     for(let s=0;s<n&&!gone;s++){
       a.x+=a.vx*h;a.y+=a.vy*h;a.z+=a.vz*h;a.vy-=AGRAV*h;
       if(SOLID[getBlock(Math.floor(a.x),Math.floor(a.y),Math.floor(a.z))]){a.stuck=true;a.life=8;a.vx=a.vy=a.vz=0;playSound('wood',.4,1.2);break}
-      if(state==='playing'&&P.hp>0&&Math.abs(a.x-P.x)<.45&&Math.abs(a.z-P.z)<.45&&a.y>P.y-.1&&a.y<P.y+1.9){
+      if(state==='playing'&&P.hp>0&&gameMode!=='creative'&&Math.abs(a.x-P.x)<.45&&Math.abs(a.z-P.z)<.45&&a.y>P.y-.1&&a.y<P.y+1.9){
         if(hurtCool<=0){hurtB(mobDmg(2),a.x-a.vx,a.z-a.vz);hurtCool=.5;const l=Math.hypot(a.vx,a.vz)||1;P.vx=a.vx/l*3;P.vz=a.vz/l*3;kbT=.15}
         gone=true}}
     if(gone){dropArrow(i);continue}
@@ -2382,7 +2382,7 @@ function buildEnderman(m){
 const MOBX={skeleton:{build:buildSkeleton},enderman:{build:buildEnderman}};
 // ---- AI ----
 function skelAI(m,dt,dx,dz,dist){
-  if(dist>34||P.hp<=0||!mobSees(m))return mobWander(m,dt,.35);
+  if(dist>34||P.hp<=0||gameMode==='creative'||!mobSees(m))return mobWander(m,dt,.35);
   m.shootT=(m.shootT===undefined?1.5:m.shootT)-dt;
   const los=!!m.seeNow,ux=dx/(dist||1),uz=dz/(dist||1);let r;
   if(!los)r=[ux,uz,m.speed];
@@ -2837,7 +2837,7 @@ function buildCreeper(m){
     mkBox(.12,.12,.03,eyeDark,-.11,.32,.255),mkBox(.12,.12,.03,eyeDark,.11,.32,.255),mkBox(.1,.16,.03,eyeDark,0,.17,.255),mkBox(.06,.1,.03,eyeDark,-.08,.1,.255),mkBox(.06,.1,.03,eyeDark,.08,.1,.255));
   g.add(hd);m.parts={legs,hd};m.mats=mats;return g}
 function creeperAI(m,dt,dx,dz,dist){
-  if(dist>30||P.hp<=0){m.fuse=Math.max(0,m.fuse-dt);return mobWander(m,dt,.35)}
+  if(dist>30||P.hp<=0||gameMode==='creative'){m.fuse=Math.max(0,m.fuse-dt);return mobWander(m,dt,.35)}
   if(!mobSees(m)){m.fuse=Math.max(0,m.fuse-dt);return[dx/dist,dz/dist,m.speed*.7]}
   if(dist<3.1){
     m.fuse+=dt;if(m.fuse===dt)playSound('grass',.7,.5);
@@ -7542,6 +7542,266 @@ const NYM={q:[],next:0,seg:0,on:false};
   window.NYM=NYM;
 }
 
+/* ===== NETHER MOBS (1.2.2 Snapshot 2): Blaze, Magma Cube, Zombified Piglin, Ghast + fireballs + creative spawn eggs ===== */
+const HELL_EGG={319:'blaze',320:'magma',321:'zpiglin',322:'ghast'};
+let hellSize=0;
+let _HT=null;
+function hellTex(){
+  if(_HT)return _HT;
+  _HT={
+    zskin:mobTex(172,112,98,14,901),zhead:mobTex(190,128,112,14,902),zsnout:mobTex(214,150,128,10,903),zear:mobTex(168,104,96,10,904),
+    zcloth:mobTex(98,68,44,14,905),zgold:mobTex(238,198,62,18,906),zdark:mobTex(36,22,22,6,907),zeye:mobTex(250,226,90,4,908),
+    bhead:mobTex(226,176,48,26,911),brod:mobTex(255,208,58,34,912),brodD:mobTex(214,130,22,26,913),bdark:mobTex(46,28,10,6,914),bcore:mobTex(255,236,150,20,915),
+    mcrust:mobTex(60,24,18,20,921),mlava:mobTex(255,122,26,56,922),mbright:mobTex(255,206,70,40,923),meye:mobTex(255,236,120,6,924),
+    gbody:mobTex(238,238,242,10,931),gleg:mobTex(222,222,230,10,932),gshut:mobTex(70,70,84,6,933),gopen:mobTex(236,44,32,8,934),gmouth:mobTex(130,52,52,6,935)};
+  return _HT}
+const hellMk=()=>{const mats=[];return{mats,M:t=>{const x=new THREE.MeshBasicMaterial({map:t});mats.push(x);return x}}};
+const hellYaw=(m,dxp,dzp,k)=>{m.yaw+=angDiff(m.yaw,Math.atan2(dxp,dzp))*k};
+
+// ---------- Zombified Piglin (neutral until hit; the whole group turns angry) ----------
+function buildZPiglin(m){
+  Object.assign(m,{hp:20,hpMax:20,w:.6,h:1.95,speed:1.6,dmg:5,reach:0,ai:zpAI,anim:zpAnim,noburn:true,angry:false,angryT:0});m.hseed=Math.random()*20;
+  const T=hellTex(),{mats,M}=hellMk(),sk=M(T.zskin),hdm=M(T.zhead),sn=M(T.zsnout),ear=M(T.zear),cl=M(T.zcloth),gd=M(T.zgold),dk=M(T.zdark),ey=M(T.zeye);
+  const g=new THREE.Group();
+  const legL=pivot(-.13,.75,0),legR=pivot(.13,.75,0);legL.add(mkBox(.24,.75,.26,cl,0,-.375,0));legR.add(mkBox(.24,.75,.26,cl,0,-.375,0));
+  const armL=pivot(-.38,1.4,0),armR=pivot(.38,1.4,0);armL.add(mkBox(.2,.7,.22,sk,0,-.3,0));armR.add(mkBox(.2,.7,.22,sk,0,-.3,0));
+  armR.add(mkBox(.07,.12,.36,gd,0,-.62,.2),mkBox(.09,.09,.62,gd,0,-.62,.5),mkBox(.14,.05,.1,dk,0,-.62,.12));
+  g.add(legL,legR,armL,armR,mkBox(.56,.72,.3,sk,0,1.08,0),mkBox(.58,.34,.32,cl,0,.74,0));
+  const hd=pivot(0,1.46,0);
+  hd.add(mkBox(.5,.46,.46,hdm,0,.23,0),mkBox(.28,.2,.12,sn,0,.14,.28),mkBox(.07,.07,.03,dk,-.08,.14,.345),mkBox(.07,.07,.03,dk,.08,.14,.345),
+    mkBox(.1,.08,.03,ey,-.15,.28,.235),mkBox(.1,.08,.03,ey,.15,.28,.235),mkBox(.06,.2,.2,ear,-.3,.3,0),mkBox(.06,.2,.2,ear,.3,.3,0),mkBox(.52,.08,.48,dk,0,.44,0));
+  g.add(hd);m.parts={legL,legR,armL,armR,hd};m.mats=mats;return g}
+function zpAnger(m,t){
+  if(m.dead)return;m.angryT=Math.max(m.angryT||0,t||40);
+  for(const o of mobs){if(o===m||o.dead||o.type!=='zpiglin')continue;if(Math.hypot(o.x-m.x,o.z-m.z)<24)o.angryT=Math.max(o.angryT||0,t||40)}}
+function zpAI(m,dt,dx,dz,dist){
+  if(m.lastHp===undefined)m.lastHp=m.hp;
+  if(m.hp<m.lastHp&&!(m.angryT>0)){zpAnger(m,40);mobSound('growl',.8,1.6)}
+  m.lastHp=m.hp;
+  if(m.angryT>0)m.angryT-=dt;
+  m.angry=m.angryT>0&&P.hp>0&&gameMode!=='creative';
+  if(m.angry){m.reach=1.6;m.speed=4.1;return dist>1.1?[dx/dist,dz/dist,m.speed]:[0,0,0]}
+  m.reach=0;m.speed=1.6;return mobWander(m,dt,.5)}
+function zpAnim(m,w,amp,dxp,dzp,dist){
+  const p=m.parts;p.legL.rotation.x=w*.8*amp;p.legR.rotation.x=-w*.8*amp;
+  if(m.angry){p.armL.rotation.x=-1.2+Math.sin(m.walkT*2)*.2;p.armR.rotation.x=-1.45-m.swing*.9+Math.sin(m.walkT*2+1)*.15;p.hd.rotation.x=-.15}
+  else{p.armL.rotation.x=-w*.5*amp;p.armR.rotation.x=w*.5*amp-.25;p.hd.rotation.x=0}
+  p.hd.rotation.y=m.angry?0:Math.sin(performance.now()/1400+m.hseed)*.25}
+
+// ---------- Magma Cube (hops, splits in two when killed) ----------
+function buildMagma(m){
+  const big=hellSize!==1;hellSize=0;const s=big?1.1:.6;
+  Object.assign(m,{size:big?2:1,hp:big?14:5,hpMax:big?14:5,w:s,h:s,speed:big?2.6:3.2,dmg:big?4:2,reach:s*.5+.55,ai:mcAI,anim:mcAnim,noburn:true,jt:Math.random()*.8,hopD:[0,0]});m.hseed=Math.random()*20;
+  const T=hellTex(),{mats,M}=hellMk(),cr=M(T.mcrust),lv=M(T.mlava),br=M(T.mbright),ey=M(T.meye);
+  const g=new THREE.Group(),b=pivot(0,0,0);g.add(b);
+  b.add(mkBox(s,s,s,cr,0,s/2,0));
+  b.add(mkBox(s*1.02,s*.18,s*1.02,lv,0,s*.28,0),mkBox(s*1.02,s*.1,s*1.02,br,0,s*.62,0),mkBox(s*.5,s*1.02,s*.5,lv,0,s/2,0));
+  const e=s*.17,ez=s*.5+.01;
+  b.add(mkBox(e,e,.03,ey,-s*.22,s*.62,ez),mkBox(e,e,.03,ey,s*.22,s*.62,ez),mkBox(s*.4,e*.6,.03,br,0,s*.3,ez));
+  m.parts={b};m.mats=mats;return g}
+function mcAI(m,dt,dx,dz,dist){
+  m.jt-=dt;
+  if(m.onGround){
+    if(m.jt<=0){
+      const near=dist<28&&P.hp>0&&gameMode!=='creative';
+      m.jt=(m.size===2?1.1:.8)+Math.random()*.8;m.vy=m.size===2?9:8;
+      m.hopD=near?[dx/(dist||1),dz/(dist||1)]:(()=>{const a=Math.random()*6.283;return[Math.cos(a),Math.sin(a)]})();
+      m.hopA=1;playSound('dirt',.4,.6)}
+    return[0,0,0]}
+  return[m.hopD[0],m.hopD[1],m.speed]}
+function mcAnim(m,w,amp,dxp,dzp,dist){
+  const b=m.parts.b;let sy=1;
+  if(!m.onGround)sy=1+Math.max(-.14,Math.min(.2,m.vy*.025));
+  else sy=1-Math.max(0,Math.min(.22,(.35-Math.max(0,m.jt))*.5));
+  const sx=1/Math.sqrt(sy);b.scale.set(sx,sy,sx)}
+
+// ---------- Blaze (hovers, shoots 3 fireballs) ----------
+function buildBlaze(m){
+  Object.assign(m,{hp:20,hpMax:20,w:.6,h:1.7,speed:3,dmg:2,reach:0,ai:blAI,anim:blAnim,noburn:true,fireT:2+Math.random()*2,volley:0,vT:0,strafe:Math.random()<.5?1:-1});m.hseed=Math.random()*20;
+  const T=hellTex(),{mats,M}=hellMk(),hm=M(T.bhead),rd=M(T.brod),rdD=M(T.brodD),dk=M(T.bdark),co=M(T.bcore);
+  const g=new THREE.Group();
+  const hd=pivot(0,1.45,0);hd.add(mkBox(.5,.5,.5,hm,0,.25,0),mkBox(.1,.1,.03,dk,-.12,.3,.255),mkBox(.1,.1,.03,dk,.12,.3,.255),mkBox(.2,.06,.03,dk,0,.12,.255));g.add(hd);
+  const rods=pivot(0,.95,0);g.add(rods);rods.add(mkBox(.28,.3,.28,co,0,0,0));
+  const ring=[];
+  for(let r=0;r<3;r++){const n=4,R=[.34,.48,.34][r],y=[.1,-.25,-.55][r];
+    for(let i=0;i<n;i++){const a=i/n*6.283+r*.7,p=pivot(Math.cos(a)*R,y,Math.sin(a)*R);p.add(mkBox(.12,.6,.12,(i+r)%2?rd:rdD,0,0,0));rods.add(p);ring.push({p,a,R,y,ph:Math.random()*6})}}
+  m.parts={hd,rods,ring};m.mats=mats;return g}
+function blAI(m,dt,dx,dz,dist){
+  const near=P.hp>0&&gameMode!=='creative'&&dist<28;
+  const t=performance.now()/1000+m.hseed;
+  const ty=near?P.y+2.3+Math.sin(t*1.1)*.7:m.y+Math.sin(t*.8)*.4;
+  m.vy=Math.max(-3.5,Math.min(3.5,(ty-m.y)*2.2))+30*dt;
+  let ox=0,oz=0,spd=0;
+  if(near){
+    const rx=dx/(dist||1),rz=dz/(dist||1),tx=-rz*m.strafe,tz=rx*m.strafe;
+    if(Math.random()<dt*.15)m.strafe*=-1;
+    if(dist>10){ox=rx;oz=rz;spd=m.speed}else if(dist<5){ox=-rx*.8+tx*.3;oz=-rz*.8+tz*.3;spd=m.speed}else{ox=tx*.6+rx*.1;oz=tz*.6+rz*.1;spd=m.speed*.7}
+    m.fireT-=dt;
+    if(m.fireT<=0&&dist<24&&hasLOS(m.x,m.y+1.2,m.z,P.x,P.y+1.2,P.z)){m.volley=3;m.vT=0;m.fireT=3.4+Math.random()*1.4}
+    if(m.volley>0){m.vT-=dt;if(m.vT<=0){hellFireball(m,false);m.volley--;m.vT=.3}}
+  }else{if(Math.random()<dt*.4){m.wa=Math.random()*6.283}if(m.wa!==undefined&&m.wa!==null){ox=Math.cos(m.wa);oz=Math.sin(m.wa);spd=m.speed*.3}}
+  return[ox,oz,spd]}
+function blAnim(m,w,amp,dxp,dzp,dist){
+  const p=m.parts,tt=performance.now()/1000;
+  p.rods.rotation.y=tt*2.4;
+  for(const r of p.ring){r.p.position.y=r.y+Math.sin(tt*3+r.ph)*.05}
+  p.hd.rotation.y=0;
+  if(dist<30&&P.hp>0)hellYaw(m,dxp,dzp,.2);
+  if(m.volley>0&&Math.random()<.5)spawnColorParticles(m.x,m.y+1.2,m.z,1,.55,.1,1,.5)}
+
+// ---------- Ghast (huge, floats, shoots exploding fireballs) ----------
+function buildGhast(m){
+  Object.assign(m,{hp:10,hpMax:10,w:3.8,h:4.4,speed:2,dmg:0,reach:0,ai:ghAI,anim:ghAnim,noburn:true,fireT:3+Math.random()*3,chg:0,strafe:Math.random()<.5?1:-1});m.hseed=Math.random()*20;
+  const T=hellTex(),{mats,M}=hellMk(),bd=M(T.gbody),lg=M(T.gleg),sh=M(T.gshut),op=M(T.gopen),mo=M(T.gmouth);
+  const g=new THREE.Group();
+  g.add(mkBox(4,4,4,bd,0,2.4,0));
+  const shut=[mkBox(.9,.16,.04,sh,-1.05,2.35,2.02),mkBox(.9,.16,.04,sh,1.05,2.35,2.02),mkBox(.9,.16,.04,sh,0,1.35,2.02)];
+  const open=[mkBox(.9,.9,.04,op,-1.05,2.4,2.03),mkBox(.9,.9,.04,op,1.05,2.4,2.03),mkBox(1.5,.5,.04,mo,0,1.35,2.03)];
+  open.forEach(o=>o.visible=false);g.add(...shut,...open);
+  const legs=[];for(let ix=0;ix<3;ix++)for(let iz=0;iz<3;iz++){const x=(ix-1)*1.2,z=(iz-1)*1.2,L=.9+((ix*3+iz)%3)*.3,p=pivot(x,.55,z);p.add(mkBox(.4,L,.4,lg,0,-L/2+.15,0));g.add(p);legs.push({p,ph:ix*2+iz*1.3})}
+  m.parts={legs,shut,open};m.mats=mats;return g}
+function ghAI(m,dt,dx,dz,dist){
+  const near=P.hp>0&&gameMode!=='creative'&&dist<56;
+  const t=performance.now()/1000+m.hseed;
+  const ty=near?P.y+7+Math.sin(t*.4)*2:m.y+Math.sin(t*.3)*.5;
+  m.vy=Math.max(-2.2,Math.min(2.2,(ty-m.y)*.9))+30*dt;
+  let ox=0,oz=0,spd=0;
+  if(near){
+    const rx=dx/(dist||1),rz=dz/(dist||1),tx=-rz*m.strafe,tz=rx*m.strafe;
+    if(Math.random()<dt*.1)m.strafe*=-1;
+    if(dist>26){ox=rx;oz=rz;spd=m.speed}else if(dist<14){ox=-rx;oz=-rz;spd=m.speed*.8}else{ox=tx*.5;oz=tz*.5;spd=m.speed*.5}
+    if(m.chg>0){m.chg-=dt;if(m.chg<=0){m.chg=0;hellFireball(m,true)}}
+    else{m.fireT-=dt;if(m.fireT<=0&&dist<40&&hasLOS(m.x,m.y+2.4,m.z,P.x,P.y+1.2,P.z)){m.chg=1.1;m.fireT=4+Math.random()*2.5;playSound('glass',.7,.45)}}
+  }else{m.chg=0;if(Math.random()<dt*.2)m.wa=Math.random()*6.283;if(m.wa!==undefined&&m.wa!==null){ox=Math.cos(m.wa);oz=Math.sin(m.wa);spd=m.speed*.3}}
+  return[ox,oz,spd]}
+function ghAnim(m,w,amp,dxp,dzp,dist){
+  const p=m.parts,tt=performance.now()/1000;
+  for(const l of p.legs)l.p.rotation.x=Math.sin(tt*1.6+l.ph)*.18,l.p.rotation.z=Math.cos(tt*1.3+l.ph)*.12;
+  const on=m.chg>0;p.shut.forEach(s=>s.visible=!on);p.open.forEach(s=>s.visible=on);
+  if(dist<56&&P.hp>0)hellYaw(m,dxp,dzp,.06)}
+
+// ---------- fireballs ----------
+const hfb=[];
+function hellFireball(m,big){
+  const ox=m.x,oy=m.y+(big?2.4:1.15),oz=m.z;
+  const tx=P.x,ty=P.y+1.0,tz=P.z,dx=tx-ox,dy=ty-oy,dz=tz-oz,d=Math.hypot(dx,dy,dz)||1,sp=big?9:13;
+  const e=(difficulty==='hard'?.04:difficulty==='easy'?.14:.08)*(big?.6:1);
+  const vx=dx/d*sp+(Math.random()-.5)*e*sp,vy=dy/d*sp+(Math.random()-.5)*e*sp*.6,vz=dz/d*sp+(Math.random()-.5)*e*sp;
+  const gr=new THREE.Group(),s=big?1.2:.34;
+  gr.add(new THREE.Mesh(mGeo(s,s,s),new THREE.MeshBasicMaterial({color:big?0xff6a1a:0xff9a2a})));
+  gr.add(new THREE.Mesh(mGeo(s*.6,s*.6,s*.6),new THREE.MeshBasicMaterial({color:0xffe48a})));
+  gr.position.set(ox,oy,oz);mobGroup.add(gr);
+  hfb.push({x:ox,y:oy,z:oz,vx,vy,vz,big,mesh:gr,life:big?9:5});
+  m.swing=1;playSound('glass',big?.9:.5,big?.35:.9)}
+function hellDrop(i){const b=hfb[i];mobGroup.remove(b.mesh);hfb.splice(i,1)}
+function hellBoom(b){
+  const R=4.2;spawnColorParticles(b.x,b.y,b.z,1,.55,.12,26,2.4);spawnColorParticles(b.x,b.y,b.z,1,.9,.4,14,1.6);spawnColorParticles(b.x,b.y,b.z,.25,.2,.2,10,2.2);
+  playSound('stone',1,.35);
+  const dx=P.x-b.x,dy=(P.y+.9)-b.y,dz=P.z-b.z,d=Math.hypot(dx,dy,dz);
+  if(state==='playing'&&P.hp>0&&gameMode!=='creative'&&d<R&&hurtCool<=0){
+    hurtB(mobDmg(Math.max(2,Math.ceil(7*(1-d/R)))),b.x,b.z);hurtCool=.7;const l=Math.hypot(dx,dz)||1;P.vx+=dx/l*9*(1-d/R*.5);P.vz+=dz/l*9*(1-d/R*.5);P.vy=Math.max(P.vy,5.5);kbT=.3;P.onGround=false}}
+function hfbTick(dt){
+  for(let i=hfb.length-1;i>=0;i--){const b=hfb[i];b.life-=dt;
+    if(b.life<0||Math.hypot(b.x-P.x,b.z-P.z)>96){hellDrop(i);continue}
+    const n=Math.max(1,Math.ceil(Math.hypot(b.vx,b.vy,b.vz)*dt/.3)),h=dt/n;let gone=false;
+    for(let s=0;s<n&&!gone;s++){
+      b.x+=b.vx*h;b.y+=b.vy*h;b.z+=b.vz*h;
+      if(SOLID[getBlock(Math.floor(b.x),Math.floor(b.y),Math.floor(b.z))]){gone=true;if(b.big)hellBoom(b);else{spawnColorParticles(b.x,b.y,b.z,1,.5,.1,8,.5);playSound('stone',.4,1.2)}break}
+      if(state==='playing'&&P.hp>0&&gameMode!=='creative'){
+        const r=b.big?1.5:.55;
+        if(Math.abs(b.x-P.x)<r&&Math.abs(b.z-P.z)<r&&b.y>P.y-.2&&b.y<P.y+1.9+(b.big?.6:0)){
+          gone=true;
+          if(b.big)hellBoom(b);
+          else{spawnColorParticles(b.x,b.y,b.z,1,.5,.1,8,.5);if(hurtCool<=0){hurtB(mobDmg(3),b.x-b.vx,b.z-b.vz);hurtCool=.5;const l=Math.hypot(b.vx,b.vz)||1;P.vx=b.vx/l*3;P.vz=b.vz/l*3;kbT=.15}}}}}
+    if(gone){hellDrop(i);continue}
+    b.mesh.position.set(b.x,b.y,b.z);b.mesh.rotation.x+=dt*5;b.mesh.rotation.y+=dt*4;
+    if(Math.random()<dt*20)spawnColorParticles(b.x,b.y,b.z,1,.5,.1,1,.3)}}
+{const _cm=clearMobs;clearMobs=function(){_cm();while(hfb.length)hellDrop(0)}}
+
+// ---------- registry, drops, summon ----------
+MOBX.blaze={build:buildBlaze};MOBX.magma={build:buildMagma};MOBX.zpiglin={build:buildZPiglin};MOBX.ghast={build:buildGhast};
+const HELL_NAMES={blaze:'blaze',magma:'magma',magmacube:'magma',magma_cube:'magma',zpiglin:'zpiglin',piglin:'zpiglin',zombified_piglin:'zpiglin',zombifiedpiglin:'zpiglin',ghast:'ghast',hoglin:'hoglin',skeleton:'skeleton',enderman:'enderman',creeper:'creeper',beetle:'beetle',shade:'shade'};
+function summonType(s){return HELL_NAMES[String(s||'').toLowerCase()]||null}
+{const _md=mobDrops;mobDrops=function(m){
+  if(m.type==='magma'){
+    if(m.size===2)for(let k=0;k<2;k++){hellSize=1;spawnMob('magma',m.x+(k?.35:-.35),m.y+.3,m.z+(k?.2:-.2));const s=mobs[mobs.length-1];if(s){s.vx=(k?1:-1)*3;s.vy=5;s.kb=.2}}
+    else if(gameMode==='survival'&&Math.random()<.4)spawnDrop(IT.COAL,1,m.x,m.y+.4,m.z);
+    if(gameMode==='survival'&&m.size===2&&Math.random()<.25)spawnDrop(B.GLOWSTONE,1,m.x,m.y+.4,m.z);return}
+  if(m.type==='blaze'){if(gameMode==='survival'){spawnDrop(IT.COAL,(Math.random()*3)|0,m.x,m.y+.6,m.z);if(Math.random()<.2)spawnDrop(IT.GOLD,1,m.x,m.y+.6,m.z)}return}
+  if(m.type==='ghast'){if(gameMode==='survival'){const n=(Math.random()*3)|0;if(n)spawnDrop(IT.GUNPOWDER,n,m.x,m.y+1,m.z);if(Math.random()<.4)spawnDrop(IT.BONE,1,m.x,m.y+1,m.z)}return}
+  if(m.type==='zpiglin'){if(gameMode==='survival'){const n=(Math.random()*3)|0;if(n)spawnDrop(IT.FLESH,n,m.x,m.y+.6,m.z);if(Math.random()<.35)spawnDrop(IT.GOLD,1,m.x,m.y+.6,m.z)}return}
+  return _md(m)}}
+
+// ---------- spawn eggs (creative; stored as non-placeable block ids 319–322) ----------
+{const EC=[[319,'Blaze Spawn Egg',225,'#f0b030','#6a3a10'],[320,'Magma Cube Spawn Egg',226,'#3a1610','#ff7a1a'],[321,'Zombified Piglin Spawn Egg',227,'#c07a6a','#5a3a24'],[322,'Ghast Spawn Egg',228,'#f0f0f4','#d8c8c8']];
+  const rgb=h=>[parseInt(h.slice(1,3),16),parseInt(h.slice(3,5),16),parseInt(h.slice(5,7),16)];
+  for(const[b,nm,t,c1,c2]of EC){
+    const A=rgb(c1),Bc=rgb(c2);
+    drawTile(t,9300+t,(set,get,rnd)=>{for(let y=0;y<16;y++)for(let x=0;x<16;x++){
+      const cy=y-8.5,cx=x-7.5,e=(cx*cx)/(4.6*4.6)+(cy*cy)/(6.6*6.6*(cy<0?.9:1.05));if(e>1)continue;
+      const k=(rnd()-.5)*10,sp=((x*7+y*13+t)%11)<2&&e<.8;
+      const c=sp?Bc:A;const sh=(x-7.5)*-1.6+(y-8)*-1;set(x,y,c[0]+k+sh*.8,c[1]+k+sh*.8,c[2]+k+sh*.8)}});
+    NAMES[b]=nm;ALLNAMES[b]=nm.toLowerCase().replace(/ /g,'_');TILES[b]=[t,t,t];FLATB[b]=1;HARD[b]=.1;EGGS[b]=[HELL_EGG[b],c1,c2];
+  }
+  for(const e of EC)regItem(e[0]);
+}
+{const _ue=useEgg;useEgg=function(tg){
+  const st=inv[sel];
+  if(st&&HELL_EGG[st.id]){if(gameMode!=='creative'||!tg)return true;
+    const px=tg.x+tg.nx,py=tg.y+tg.ny,pz=tg.z+tg.nz,ty=HELL_EGG[st.id];hellSize=2;
+    spawnMob(ty,px+.5,py+.01+(ty==='ghast'?1.5:ty==='blaze'?1:0),pz+.5);hellSize=0;playSound('grass',.8,1.2);return true}
+  return _ue(tg)}}
+
+// ---------- natural spawning in the Nether ----------
+function hellSpot(minD,maxD){
+  const a=Math.random()*6.283,d=minD+Math.random()*(maxD-minD),x=Math.floor(P.x+Math.cos(a)*d),z=Math.floor(P.z+Math.sin(a)*d);
+  const ch=getChunk(x>>4,z>>4);if(!ch||!ch.meshed)return null;
+  let y=nFloor(x,z)+1;
+  for(let k=0;k<6;k++,y++){
+    const below=getBlock(x,y-1,z);
+    if(SOLID[below]&&below!==B.LAVA&&getBlock(x,y,z)===0&&getBlock(x,y+1,z)===0&&getBlock(x,y+2,z)===0)return[x,y,z]}
+  return null}
+function hellOpen(x,y,z,r,hgt){
+  for(let dy=0;dy<hgt;dy++)for(let dx=-r;dx<=r;dx++)for(let dz=-r;dz<=r;dz++){
+    const b=getBlock(x+dx,y+dy,z+dz);if(b!==0)return false}
+  return true}
+let hlLast=0,hlT=3;
+function hellTick(dt){
+  hfbTick(dt);
+  const now=performance.now();if(now-hlLast<1000)return;hlLast=now;
+  if(state!=='playing'||dim!=='nether'||difficulty==='peaceful')return;
+  const cnt={blaze:0,magma:0,zpiglin:0,ghast:0};
+  for(const m of mobs)if(!m.dead&&cnt[m.type]!==undefined)cnt[m.type]++;
+  hlT-=1;if(hlT>0)return;hlT=3+Math.random()*4;
+  const r=Math.random();
+  if(r<.34){if(cnt.zpiglin>=6)return;
+    const s=hellSpot(18,38);if(!s)return;const n=1+((Math.random()*3)|0);
+    for(let i=0;i<n;i++){const x=s[0]+((Math.random()*5)|0)-2,z=s[2]+((Math.random()*5)|0)-2;
+      if(getBlock(x,s[1],z)===0&&getBlock(x,s[1]+1,z)===0&&SOLID[getBlock(x,s[1]-1,z)]&&getBlock(x,s[1]-1,z)!==B.LAVA)spawnMob('zpiglin',x+.5,s[1]+.01,z+.5)}}
+  else if(r<.62){if(cnt.magma>=5)return;const s=hellSpot(16,36);if(!s)return;hellSize=Math.random()<.65?2:1;spawnMob('magma',s[0]+.5,s[1]+.01,s[2]+.5);hellSize=0}
+  else if(r<.84){if(cnt.blaze>=3)return;const s=hellSpot(18,36);if(!s)return;spawnMob('blaze',s[0]+.5,s[1]+1+Math.random()*2,s[2]+.5)}
+  else{if(cnt.ghast>=2)return;
+    for(let k=0;k<10;k++){const a=Math.random()*6.283,d=22+Math.random()*18,x=Math.floor(P.x+Math.cos(a)*d),z=Math.floor(P.z+Math.sin(a)*d);
+      const ch=getChunk(x>>4,z>>4);if(!ch||!ch.meshed)continue;
+      const y=Math.max(nFloor(x,z)+8,Math.floor(P.y)+3);if(y+6>=nCeilY(x,z))continue;
+      if(!hellOpen(x,y,z,2,5))continue;
+      spawnMob('ghast',x+.5,y+.01,z+.5);return}}}
+{const _c=crabTick;crabTick=function(dt){_c(dt);hellTick(dt)}}
+try{globalThis.HELLX={hellSpot,hellOpen,hfb,summonType}}catch(e){}
+// creative: nothing can hurt or shove the player (catch-all for every hurtCool-gated attack: golem, cat, etc.)
+{const _c=crabTick;crabTick=function(dt){_c(dt);if(gameMode==='creative')hurtCool=1e9;else if(hurtCool>1e8)hurtCool=0}}
+
+/* ===== Minecraft-style day: 20 real minutes = day 10 + sunset 1.5 + night 7 + sunrise 1.5 =====
+   gameT stays the sun's angle (so saves, /time and multiplayer keep working); only its speed changes by phase. */
+const DAYC={day:599,ss:93.2,night:418.6,sr:93.2,w:.012};   // calibrated so the measured phases are 600 / 90 / 420 / 90 s
+const _dcA=Math.asin(.2)/(2*Math.PI),_dcB=Math.asin(.14)/(2*Math.PI);   // sun at e=.2 (day edge) and e=-.14 (night edge)
+function dayRate(gt){
+  const u=((gt-.25)%1+1)%1,v=u<.25?u+1:u,w=DAYC.w;
+  const d1=.5-_dcA,n0=.5+_dcB,n1=1-_dcB,d0=1+_dcA;
+  const rDay=(d1-_dcA)/DAYC.day,rSs=(n0-d1)/DAYC.ss,rNight=(n1-n0)/DAYC.night,rSr=(d0-n1)/DAYC.sr;
+  const S=k=>sstep(k-w,k+w,v);
+  return rDay+(rSs-rDay)*S(d1)+(rNight-rSs)*S(n0)+(rSr-rNight)*S(n1)+(rDay-rSr)*S(d0)}
+
 // ================= TEXTURE PACKS: menu screen, built-in packs, .zip (Minecraft resource pack) import =================
 const TP={W:atlasCanvas.width,H:atlasCanvas.height,cur:'default',user:[],items:{},tiles:null,busy:false,mem:[]};
 TP.DEF=actx.getImageData(0,0,TP.W,TP.H);
@@ -7988,7 +8248,7 @@ function updateMobs(dt){
       if(m.ai&&m.passive&&m.fleeT<=0){const r=m.ai(m,dt,dxp,dzp,dist);dirX=r[0];dirZ=r[1];spd=r[2]}
       else if(m.passive){if(m.fleeT>0){m.fleeT-=dt;dirX=-dxp/(dist||1);dirZ=-dzp/(dist||1);spd=m.speed*2.4}else{m.wanderT-=dt;if(m.wanderT<=0){m.wanderT=2+Math.random()*4;m.wa=Math.random()<.5?null:Math.random()*6.283}if(m.wa!==null){dirX=Math.cos(m.wa);dirZ=Math.sin(m.wa);spd=m.speed*.6}}}
       else if(m.ai){const r=m.ai(m,dt,dxp,dzp,dist);dirX=r[0];dirZ=r[1];spd=r[2]}
-      else if(dist<30&&P.hp>0&&dist>.01&&mobSees(m)){dirX=dxp/dist;dirZ=dzp/dist;spd=dist>.8?m.speed:0}
+      else if(dist<30&&P.hp>0&&gameMode!=='creative'&&dist>.01&&mobSees(m)){dirX=dxp/dist;dirZ=dzp/dist;spd=dist>.8?m.speed:0}
       else{m.wanderT-=dt;if(m.wanderT<=0){m.wanderT=2+Math.random()*3;m.wa=Math.random()<.4?null:Math.random()*6.283}
         if(m.wa!==null){dirX=Math.cos(m.wa);dirZ=Math.sin(m.wa);spd=m.speed*.35}}
     }
@@ -8000,7 +8260,7 @@ function updateMobs(dt){
     if(blocked&&(m.onGround||inW)&&spd>0&&!m.dead)m.vy=inW?6:8.2;
     if(m.y<-30){removeMob(i);continue}
     // attack the player
-    if(!m.dead&&!m.passive&&dist<m.reach+.3&&mobSees(m)&&Math.abs((P.y+.9)-(m.y+m.h/2))<1.5&&m.atk<=0&&hurtCool<=0&&P.hp>0){
+    if(!m.dead&&!m.passive&&dist<m.reach+.3&&mobSees(m)&&Math.abs((P.y+.9)-(m.y+m.h/2))<1.5&&m.atk<=0&&hurtCool<=0&&P.hp>0&&gameMode!=='creative'){
       hurtB(mobDmg(m.dmg),m.x,m.z);hurtCool=.9;m.atk=1.6;m.swing=1;mobSound('attack',1,m.type==='shade'?1:1.5);
       P.vx=dxp/dist*7;P.vz=dzp/dist*7;P.vy=Math.max(P.vy,4.2);kbT=.28;P.onGround=false;
     }
@@ -8400,7 +8660,7 @@ function frame(now){
     camera.position.set(P.x,P.y+1.62,P.z);camera.rotation.set(P.pitch,P.yaw,0);camera.updateMatrixWorld();
     render(dt,tNow);if(n>=t)beginPlay();return;
   }
-  if(state==='playing'){gameT=(gameT+dt/CYCLE)%1;update(dt);updateFx(dt);updateDrops(dt);ambientTick(dt);autoT-=dt;if(autoT<=0){autoT=30;saveWorld(true)}}
+  if(state==='playing'){gameT=(gameT+dt*dayRate(gameT))%1;update(dt);updateFx(dt);updateDrops(dt);ambientTick(dt);autoT-=dt;if(autoT<=0){autoT=30;saveWorld(true)}}
   else if(state==='menu'){gameT=.33;menuYaw+=dt*.05;menuPeng(dt);if(menuV){const an=menuYaw*2.2,R=24;camera.position.set(menuV.cx+.5+Math.sin(an)*R,menuV.y+11,menuV.cz+.5+Math.cos(an)*R);camera.lookAt(menuV.cx+.5,menuV.y+2.5,menuV.cz+.5)}else{camera.position.set(P.x,P.y+5,P.z);camera.rotation.set(-.18,menuYaw,0)}camera.updateMatrixWorld()}
   updateChunks(vcamOn?vcamX:P.x,vcamOn?vcamZ:P.z,state==='playing'?7:14);
   if(hpDirty)drawHearts();if(foodDirty)drawFood();
