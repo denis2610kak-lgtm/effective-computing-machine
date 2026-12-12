@@ -807,7 +807,7 @@ let toastTimer=0;
 function toast(m){const e=$('toast');e.textContent=m;e.style.opacity=1;clearTimeout(toastTimer);toastTimer=setTimeout(()=>e.style.opacity=0,2200)}
 
 /* ================= ITEMS / TOOLS / INVENTORY DATA ================= */
-const GAME_VERSION='1.2.2 Snapshot 2';
+const GAME_VERSION='1.2.2 Snapshot 3';
 const IT={STICK:100,COAL:101,WPICK:102,SPICK:103,WAXE:104,SAXE:105,WSHOV:106,SSHOV:107,WSWORD:108,SSWORD:109,IRON:110,GOLD:111,DIAM:112,COPPER:113,LAPIS:114,EMER:115,REDS:116,MUTTON:117,APPLE:118,BRICK:119,IPICK:120,IAXE:121,ISHOV:122,ISWORD:123,DPICK:124,DAXE:125,DSHOV:126,DSWORD:127};
 const TOOLS={};
 [[IT.WPICK,'pick','wood',2.6,60,3],[IT.SPICK,'pick','stone',4.6,132,4],[IT.WAXE,'axe','wood',2.6,60,4],[IT.SAXE,'axe','stone',4.6,132,5],
@@ -1197,9 +1197,21 @@ function runCommand(line){
     case'save':sys(saveWorld()?TX('saved'):TX('saveFail'));break;
     case'name':if(a[0]){playerName=a.join(' ').slice(0,16);try{localStorage.setItem('bw-name',playerName)}catch(e){}sys(fmt('nameSet',{n:playerName}))}else err('/name <text>');break;
     case'me':chatMsg('* '+playerName+' '+a.join(' '),'',false);break;
+    case'locate':{
+      if(String(a[0]||'').toLowerCase()!=='stronghold'){err('/locate stronghold');break}
+      if(dim!=='over'){err('Only in the Overworld');break}
+      const s=strongholdPos();sys('Stronghold at x '+s.x+', z '+s.z+' (about '+Math.round(Math.hypot(s.x-P.x,s.z-P.z))+' blocks away)');break}
+    case'end':{
+      if(dim==='end'){leaveEnd();sys('Back in the Overworld');break}
+      if(dim!=='over'){err('Only from the Overworld');break}
+      enterEnd();sys('Teleported to the End');break}
+    case'stronghold':{
+      if(dim!=='over'){err('Only in the Overworld');break}
+      const s=strongholdPos();for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)ensureChunk(s.cx+i,s.cz+j);
+      P.x=s.cx*16+4.5;P.z=s.cz*16+4.5;P.y=10.05;P.vx=P.vy=P.vz=0;P.fallMax=P.y;sys('Teleported to the stronghold portal room');break}
     case'summon':{
       const t=summonType(a[0]);
-      if(!t){err('/summon <shade|beetle|skeleton|creeper|enderman|hoglin|blaze|magma|zpiglin|ghast>');break}
+      if(!t){err('/summon <shade|beetle|skeleton|creeper|enderman|hoglin|blaze|magma|zpiglin|ghast|dragon>');break}
       spawnMob(t,P.x-Math.sin(P.yaw)*3,P.y+.2,P.z-Math.cos(P.yaw)*3);sys(fmt('summoned',{m:t}));break}
     default:err(TX('unknownCmd'));
   }
@@ -7720,7 +7732,7 @@ function hfbTick(dt){
 
 // ---------- registry, drops, summon ----------
 MOBX.blaze={build:buildBlaze};MOBX.magma={build:buildMagma};MOBX.zpiglin={build:buildZPiglin};MOBX.ghast={build:buildGhast};
-const HELL_NAMES={blaze:'blaze',magma:'magma',magmacube:'magma',magma_cube:'magma',zpiglin:'zpiglin',piglin:'zpiglin',zombified_piglin:'zpiglin',zombifiedpiglin:'zpiglin',ghast:'ghast',hoglin:'hoglin',skeleton:'skeleton',enderman:'enderman',creeper:'creeper',beetle:'beetle',shade:'shade'};
+const HELL_NAMES={blaze:'blaze',magma:'magma',magmacube:'magma',magma_cube:'magma',zpiglin:'zpiglin',piglin:'zpiglin',zombified_piglin:'zpiglin',zombifiedpiglin:'zpiglin',ghast:'ghast',hoglin:'hoglin',skeleton:'skeleton',enderman:'enderman',creeper:'creeper',beetle:'beetle',shade:'shade',dragon:'dragon',ender_dragon:'dragon',crystal:'crystal'};
 function summonType(s){return HELL_NAMES[String(s||'').toLowerCase()]||null}
 {const _md=mobDrops;mobDrops=function(m){
   if(m.type==='magma'){
@@ -7801,6 +7813,371 @@ function dayRate(gt){
   const rDay=(d1-_dcA)/DAYC.day,rSs=(n0-d1)/DAYC.ss,rNight=(n1-n0)/DAYC.night,rSr=(d0-n1)/DAYC.sr;
   const S=k=>sstep(k-w,k+w,v);
   return rDay+(rSs-rDay)*S(d1)+(rNight-rSs)*S(n0)+(rSr-rNight)*S(n1)+(rDay-rSr)*S(d0)}
+
+/* ===== THE END (1.2.2 Snapshot 3): ender pearls, eyes of ender, stronghold, end portal, the End dimension ===== */
+Object.assign(B,{ENDSTONE:323,EFRAME:324,EFRAME_EYE:325,EPORTAL:326,XPORTAL:327,DEGG:328,PEARL:329,BPOWDER:330,EYE:331});
+const ENDS={dead:false,hp:0,cr:255,won:false,setup:false,top:40,cdT:0};
+const ITEMB={[B.PEARL]:1,[B.BPOWDER]:1,[B.EYE]:1};     // item-like blocks: never placed in the world
+
+// ---------- textures ----------
+const eTile=(t,seed,fn)=>drawTile(t,seed,fn);
+eTile(229,9401,(set,get,rnd)=>{for(let y=0;y<16;y++)for(let x=0;x<16;x++){const k=(rnd()-.5)*16;let r=222+k,g=222+k,b=164+k;
+  if(rnd()<.14){r-=26;g-=26;b-=22}if((x*5+y*11)%13===0){r+=10;g+=10;b+=8}set(x,y,r,g,b)}});
+const frameTile=(t,eye)=>eTile(t,9410+t,(set,get,rnd)=>{for(let y=0;y<16;y++)for(let x=0;x<16;x++){
+  const e=Math.min(x,y,15-x,15-y),k=(rnd()-.5)*12;let r=62+k,g=96+k,b=78+k;
+  if(e===0){r=34;g=56;b=46}else if(e===1){r+=14;g+=18;b+=14}
+  const cx=x-7.5,cy=y-7.5,d=Math.max(Math.abs(cx),Math.abs(cy));
+  if(d<=3.5){r=22;g=34;b=30;if(eye){r=66;g=206;b=128;if(d<=1.5){r=18;g=60;b=40}if(x===5&&y===5){r=170;g=255;b=200}}}
+  set(x,y,r,g,b)}});
+frameTile(230,false);frameTile(231,true);
+const starTile=(t,seed,c1,c2)=>eTile(t,seed,(set,get,rnd)=>{for(let y=0;y<16;y++)for(let x=0;x<16;x++){
+  let r=8+rnd()*8,g=6+rnd()*8,b=22+rnd()*14;const q=rnd();
+  if(q<.07){r=c1[0];g=c1[1];b=c1[2]}else if(q<.11){r=c2[0];g=c2[1];b=c2[2]}else if((x+y*3)%7===0){r+=14;b+=28}
+  set(x,y,r,g,b)}});
+starTile(232,9421,[40,220,210],[120,60,200]);starTile(233,9422,[230,90,220],[60,200,255]);
+eTile(234,9431,(set,get,rnd)=>{for(let y=0;y<16;y++)for(let x=0;x<16;x++){const k=(rnd()-.5)*10;let r=16+k,g=8+k*.5,b=26+k;
+  if(rnd()<.18){r=96+rnd()*40;g=24;b=150+rnd()*60}if(rnd()<.03){r=230;g=120;b=255}set(x,y,r,g,b)}});
+const disc=(t,seed,col,hi,fn)=>eTile(t,seed,(set,get,rnd)=>{for(let y=0;y<16;y++)for(let x=0;x<16;x++){
+  const cx=x-7.5,cy=y-7.5,d=Math.hypot(cx,cy);if(d>5.6)continue;let[r,g,b]=col;const k=(rnd()-.5)*14;r+=k;g+=k;b+=k;
+  if(d>4.6){r*=.62;g*=.62;b*=.62}if(cx+cy<-4&&d<4){r=hi[0];g=hi[1];b=hi[2]}if(fn){const o=fn(x,y,d);if(o){r=o[0];g=o[1];b=o[2]}}set(x,y,r,g,b)}});
+disc(235,9441,[24,120,98],[170,255,230]);                                   // ender pearl
+disc(237,9442,[60,196,120],[210,255,220],(x,y,d)=>d<1.9?[18,50,34]:null);    // eye of ender
+eTile(236,9443,(set,get,rnd)=>{for(let y=4;y<14;y++)for(let x=3;x<13;x++){const h=14-y-Math.abs(x-7.5)*.9;if(h<0)continue;const k=(rnd()-.5)*18;
+  set(x,y,250+k*.3,(h>3?170:120)+k,(h>3?30:10)+k*.4)}});                     // blaze powder
+
+// ---------- block / item properties ----------
+for(const[b,nm,t,cat]of[[323,'End Stone',229,'build'],[324,'End Portal Frame',230,'func'],[325,'End Portal Frame (Eye)',231,null],[326,'End Portal',232,null],
+  [327,'Exit Portal',233,null],[328,'Dragon Egg',234,'deco'],[329,'Ender Pearl',235,'mat'],[330,'Blaze Powder',236,'mat'],[331,'Eye of Ender',237,'mat']]){
+  NAMES[b]=nm;ALLNAMES[b]=nm.toLowerCase().replace(/[ ()]+/g,'_');TILES[b]=[t,t,t];SND[b]='stone';HARD[b]=3;LBLOCK[b]=0;OPAQUE[b]=0;SOLID[b]=0;
+  if(cat)BXCAT[b]=cat}
+for(const b of[323,328]){SOLID[b]=1;OPAQUE[b]=1;LBLOCK[b]=1;TOOLFOR[b]='pick';NEEDPICK[b]=NEEDPICK[B.STONE]||1}
+for(const b of[324,325]){SOLID[b]=1;SHAPE[b]=8;SHAPETILE[b]=TILES[b][0];HARD[b]=1e9}
+for(const b of[326,327]){SOLID[b]=0;SHAPE[b]=9;SHAPETILE[b]=TILES[b][0];HARD[b]=1e9;SND[b]='glass'}
+for(const b of[329,330,331]){FLATB[b]=1;HARD[b]=.1}
+{const _sbx=shapeBoxes;shapeBoxes=function(b,x,y,z){
+  if(b===B.EFRAME)return[[x,y,z,x+1,y+.8125,z+1]];
+  if(b===B.EFRAME_EYE)return[[x,y,z,x+1,y+.8125,z+1],[x+.25,y+.8125,z+.25,x+.75,y+1,z+.75]];
+  if(b===B.EPORTAL||b===B.XPORTAL)return[[x,y,z,x+1,y+.75,z+1]];
+  return _sbx(b,x,y,z)}}
+for(const b of[323,324,328,329,330,331])regItem(b);
+rcp(['PB'],{P:B.PEARL,B:B.BPOWDER},[B.EYE,2]);rcp(['BP'],{P:B.PEARL,B:B.BPOWDER},[B.EYE,2]);
+rcp(['P','B'],{P:B.PEARL,B:B.BPOWDER},[B.EYE,2]);rcp(['B','P'],{P:B.PEARL,B:B.BPOWDER},[B.EYE,2]);
+
+// ---------- stronghold ----------
+let _shS=null,_shP=null;
+function strongholdPos(){
+  if(_shS===SEED&&_shP)return _shP;
+  let best=null;
+  for(let k=0;k<80&&!best;k++){
+    const a=hash2(k,7,SEED+9001)*6.2832,d=250+hash2(k,9,SEED+9002)*150,x=Math.floor(Math.cos(a)*d),z=Math.floor(Math.sin(a)*d),cx=x>>4,cz=z>>4;
+    let ok=true;for(const[dx,dz]of[[3,1],[8,8],[13,13],[2,12],[12,2],[14,7]])if(terrainH(cx*16+dx,cz*16+dz)<=SEA+3)ok=false;
+    if(ok)best={cx,cz,x:cx*16+8,z:cz*16+8}}
+  if(!best){const a=hash2(0,7,SEED+9001)*6.2832,x=Math.floor(Math.cos(a)*300),z=Math.floor(Math.sin(a)*300);best={cx:x>>4,cz:z>>4,x:(x>>4)*16+8,z:(z>>4)*16+8}}
+  _shS=SEED;_shP=best;return best}
+const SH_F=9,SH_C=18;      // floor / ceiling y of the portal room
+function stampStronghold(ch){
+  const d=ch.data,set=(lx,y,lz,b)=>{d[(y*16+lz)*16+lx]=b},sb=(lx,y,lz)=>hash3(lx,y,lz,SEED+9010)<.25?B.MOSSY:B.STONEBR;
+  const top=ch.hm[7*16+14];
+  for(let lz=1;lz<=14;lz++)for(let lx=1;lx<=14;lx++){
+    const edge=lx===1||lx===14||lz===1||lz===14;
+    for(let y=SH_F;y<=SH_C;y++)set(lx,y,lz,(y===SH_F||y===SH_C||edge)?sb(lx,y,lz):0)}
+  for(let lz=7;lz<=9;lz++)for(let lx=7;lx<=9;lx++)set(lx,SH_F,lz,B.LAVA);
+  for(let i=-1;i<=1;i++)for(const[ax,az]of[[-2,i],[2,i],[i,-2],[i,2]]){
+    const lx=8+ax,lz=8+az;set(lx,SH_F+1,lz,hash3(lx,SH_F,lz,SEED+9020)<.12?B.EFRAME_EYE:B.EFRAME)}
+  for(const[px,pz]of[[3,3],[12,3],[3,12],[12,12]])for(let y=SH_F+1;y<SH_C;y++)set(px,y,pz,sb(px,y,pz));
+  for(const[tx,tz]of[[5,5],[11,5],[5,11],[11,11],[8,3],[8,12]])set(tx,SH_F+1,tz,B.TORCH);
+  // ladder shaft to the surface (east wall of the room, ladder faces the rock at +x)
+  if(top>SH_C+1&&top<H-2)for(let y=SH_F+1;y<=top;y++)set(14,y,7,B.LADDER);
+  for(let lz=0;lz<16;lz++)for(let lx=0;lx<16;lx++)updateCol(ch,lx,lz)}
+{const _g=genChunk;genChunk=function(cx,cz){
+  if(dim==='end')return genEnd(cx,cz);
+  const ch=_g(cx,cz);
+  if(dim==='over'){const s=strongholdPos();if(s&&cx===s.cx&&cz===s.cz){stampStronghold(ch);const em=editsMap.get(ckey(cx,cz));if(em){for(const[i,b]of em)ch.data[i]=b;for(let lz=0;lz<16;lz++)for(let lx=0;lx<16;lx++)updateCol(ch,lx,lz)}}}
+  return ch}}
+
+// ---------- eye of ender / ender pearl projectiles ----------
+const EPR=[];
+const eprMesh=(col,s)=>{const g=new THREE.Group();g.add(new THREE.Mesh(mGeo(s,s,s),new THREE.MeshBasicMaterial({color:col})));g.add(new THREE.Mesh(mGeo(s*.55,s*.55,s*.55),new THREE.MeshBasicMaterial({color:0xeaffe8})));mobGroup.add(g);return g};
+function eprDrop(i){const e=EPR[i];mobGroup.remove(e.mesh);EPR.splice(i,1)}
+{const _cm=clearMobs;clearMobs=function(){_cm();while(EPR.length)eprDrop(0)}}
+function throwEye(){
+  if(dim!=='over'){toast('The eye fizzles out here.');return false}
+  const s=strongholdPos(),dx=s.x-P.x,dz=s.z-P.z,d=Math.hypot(dx,dz)||1,near=d<14,run=near?d:12;
+  EPR.push({kind:'eye',x:P.x,y:P.y+1.5,z:P.z,vx:dx/d*run/1.6,vz:dz/d*run/1.6,vy:0,t:0,near,mesh:eprMesh(0x2fe08a,.3)});
+  playSound('glass',.8,1.6);return true}
+function throwPearl(){
+  const cp=Math.cos(P.pitch),dx=-Math.sin(P.yaw)*cp,dy=Math.sin(P.pitch),dz=-Math.cos(P.yaw)*cp;
+  EPR.push({kind:'pearl',x:P.x,y:P.y+1.5,z:P.z,vx:dx*22,vy:dy*22+2,vz:dz*22,t:0,lx:P.x,ly:P.y+1.5,lz:P.z,mesh:eprMesh(0x1a8a6e,.28)});
+  playSound('glass',.7,1.1);return true}
+function eprTick(dt){
+  for(let i=EPR.length-1;i>=0;i--){const e=EPR[i];e.t+=dt;let end=false;
+    if(e.kind==='eye'){
+      if(e.t<1.6){e.x+=e.vx*dt;e.z+=e.vz*dt;e.y+=(e.t<.8?2.4:.5)*dt}
+      else if(e.t<2.5){e.y+=Math.sin(e.t*9)*.01}
+      else{e.vy=(e.vy||0)-18*dt;e.y+=e.vy*dt;if(e.t>3.4||e.vy<-9)end=true}
+      if(Math.random()<dt*30)spawnColorParticles(e.x,e.y,e.z,.2,.9,.55,1,.35);
+      if(end){const keep=gameMode==='creative'||Math.random()<.8;
+        if(keep)spawnDrop(B.EYE,1,e.x,Math.max(e.y,2),e.z);else{spawnColorParticles(e.x,e.y,e.z,.3,1,.6,14,.7);playSound('glass',.8,.8)}
+        if(e.near)toast('The eye sinks into the ground — the stronghold is right below! (y 9–18)')}}
+    else{
+      const n=Math.max(1,Math.ceil(Math.hypot(e.vx,e.vy,e.vz)*dt/.3)),h=dt/n;
+      for(let s=0;s<n&&!end;s++){
+        const nx=e.x+e.vx*h,ny=e.y+e.vy*h,nz=e.z+e.vz*h;
+        if(SOLID[getBlock(Math.floor(nx),Math.floor(ny),Math.floor(nz))]){end=true;break}
+        e.lx=e.x;e.ly=e.y;e.lz=e.z;e.x=nx;e.y=ny;e.z=nz;e.vy-=26*h}
+      if(e.t>8||e.y<-12){eprDrop(i);continue}
+      if(end){
+        const tx=e.lx,tz=e.lz;let ty=e.ly-1.5;
+        for(let k=0;k<4&&SOLID[getBlock(Math.floor(tx),Math.floor(ty),Math.floor(tz))];k++)ty+=1;
+        P.x=tx;P.y=Math.max(ty,1);P.z=tz;P.vx=P.vy=P.vz=0;P.fallMax=P.y;
+        spawnColorParticles(tx,ty+1,tz,.4,1,.8,18,1);playSound('glass',.9,.7);
+        if(gameMode==='survival')hurt(5)}}
+    if(end){eprDrop(i);continue}
+    e.mesh.position.set(e.x,e.y,e.z);e.mesh.rotation.x+=dt*6;e.mesh.rotation.y+=dt*5}}
+
+// ---------- using items / filling frames / opening the portal ----------
+function tryOpenPortal(x,y,z){
+  for(let cx=x-4;cx<=x+4;cx++)for(let cz=z-4;cz<=z+4;cz++){
+    let ok=true;
+    for(let i=-1;i<=1&&ok;i++)for(const[ax,az]of[[-2,i],[2,i],[i,-2],[i,2]])if(getBlock(cx+ax,y,cz+az)!==B.EFRAME_EYE){ok=false;break}
+    if(!ok)continue;
+    for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)setBlock(cx+i,y,cz+j,B.EPORTAL);
+    remeshDirtyNear(cx,cz);playSound('glass',1,.4);spawnColorParticles(cx+.5,y+.8,cz+.5,.4,.9,.9,40,2.2);toast('The End Portal opens!');return true}
+  return false}
+{const _pb=placeBlock;placeBlock=function(){
+  const st=inv[sel];
+  if(st&&ITEMB[st.id]){
+    const use=()=>{if(gameMode==='survival'){st.n--;if(st.n<=0){inv[sel]=null;updateHeld()}refreshHotbar()}};
+    if(st.id===B.EYE){
+      if(target&&target.b===B.EFRAME){setBlock(target.x,target.y,target.z,B.EFRAME_EYE);remeshDirtyNear(target.x,target.z);playSound('glass',.8,1.2);spawnColorParticles(target.x+.5,target.y+1,target.z+.5,.3,1,.6,10,.8);use();tryOpenPortal(target.x,target.y,target.z);return true}
+      if(target&&target.b===B.EFRAME_EYE)return true;
+      if(throwEye()){use();return true}return true}
+    if(st.id===B.PEARL){throwPearl();use();return true}
+    return true}
+  return _pb.apply(this,arguments)}}
+
+// ---------- drops ----------
+{const _md=mobDrops;mobDrops=function(m){
+  _md(m);
+  if(gameMode!=='survival')return;
+  if(m.type==='enderman'&&Math.random()<.9)spawnDrop(B.PEARL,1,m.x,m.y+.8,m.z);
+  if(m.type==='blaze'){const n=1+((Math.random()*2)|0);spawnDrop(B.BPOWDER,n,m.x,m.y+.6,m.z)}}}
+
+// ---------- the End dimension ----------
+let _eSeed=null,eN=null;
+function endShape(x,z){
+  if(_eSeed!==SEED||!eN){eN=makeNoise(SEED+9501);_eSeed=SEED}
+  const r=Math.hypot(x,z);if(r>40)return null;
+  const R=31+fbm(eN,x*.045,z*.045,2)*6,d=r/R;if(d>=1)return null;
+  const top=40+((hash2(x>>2,z>>2,SEED+9503)<.1&&d<.8)?1:0),th=Math.floor(15*Math.sqrt(1-d*d))+2;
+  return[top,top-th+1]}
+const END_PILLARS=(()=>{const o=[];for(let k=0;k<8;k++){const a=k*Math.PI/4+.3;o.push({k,x:Math.round(Math.cos(a)*23),z:Math.round(Math.sin(a)*23),h:10+((k*5)%4)*3})}return o})();
+function genEnd(cx,cz){
+  const data=new Uint16Array(16*H*16),ch={cx,cz,x0:cx*16,z0:cz*16,data,hm:new Int16Array(256),wt:new Int16Array(256),mesh:null,wmesh:null,dirty:true,meshed:false,modified:false};
+  if(Math.abs(cx*16+8)<80&&Math.abs(cz*16+8)<80){
+    for(let lz=0;lz<16;lz++)for(let lx=0;lx<16;lx++){
+      const x=ch.x0+lx,z=ch.z0+lz,s=endShape(x,z);if(!s)continue;
+      for(let y=s[1];y<=s[0];y++)data[(y*16+lz)*16+lx]=B.ENDSTONE;
+      for(const p of END_PILLARS){const dx=x-p.x,dz=z-p.z;if(dx*dx+dz*dz<=5.5){const t=40;for(let y=Math.max(2,s[1]);y<=t+p.h;y++)data[(y*16+lz)*16+lx]=B.OBSIDIAN}}}}
+  const put=(x,y,z,b)=>{const lx=x-ch.x0,lz=z-ch.z0;if(lx>=0&&lx<16&&lz>=0&&lz<16&&y>=0&&y<H)data[(y*16+lz)*16+lx]=b};
+  for(const p of END_PILLARS)for(let y=41;y<=41+p.h;y++)put(p.x-3,y,p.z,B.LADDER);
+  {const tp=endShape(0,0)[0];
+   for(let i=-2;i<=2;i++)for(let j=-2;j<=2;j++){const e=Math.max(Math.abs(i),Math.abs(j));if(e===2&&Math.abs(i)+Math.abs(j)<4)put(i,tp,j,B.BEDROCK)}
+   for(let y=tp;y<=tp+3;y++)put(0,y,0,B.BEDROCK)}
+  {const em=editsMap.get(ckey(cx,cz));if(em)for(const[i,b]of em)data[i]=b}
+  for(let lz=0;lz<16;lz++)for(let lx=0;lx<16;lx++)updateCol(ch,lx,lz);
+  return ch}
+{const _sw=switchDim;switchDim=function(nd){_sw(nd);ENDS.setup=false;ENDS.cdT=0}}
+{const _dsf=dimSaveFields;dimSaveFields=function(){const o=_dsf();o.end=dim==='end'?dimSer():(dimStash.end||null);o.es={dead:ENDS.dead,hp:ENDS.hp,cr:ENDS.cr,won:ENDS.won};return o}}
+{const _dr=dimReset;dimReset=function(){_dr();dimStash.end=null;Object.assign(ENDS,{dead:false,hp:0,cr:255,won:false,setup:false,cdT:0});EPR.length=0}}
+{const _rs=respawn;respawn=function(){if(dim==='end')switchDim('over');_rs()}}
+{const _ts=trySpawn;trySpawn=function(){if(dim==='end')return;return _ts.apply(this,arguments)}}
+{const _ws=dimWx;dimWx=function(){if(dim==='end'){WX.target=0;WX.w=0;return}return _ws()}}
+{const _sk=dimSky;dimSky=function(){
+  if(dim!=='end')return _sk();
+  dimVis=true;
+  skyU.top.value.setRGB(.035,.015,.08);skyU.hor.value.setRGB(.13,.07,.2);U.uFog.value.setRGB(.09,.05,.14);scene.fog.color.setRGB(.09,.05,.14);
+  U.uDay.value=.8;U.uTint.value.set(.86,.8,1);U.uAmb.value=.42;
+  stars.material.opacity=.95;sunM.visible=false;moonM.visible=false;cloudMesh.visible=false}}
+{const _fg=dimFog;dimFog=function(){if(dim==='end'){U.uFogNear.value=Math.min(U.uFogNear.value,40);U.uFogFar.value=Math.min(U.uFogFar.value,150);return}return _fg()}}
+function enterEnd(){
+  if(dim==='end')return;
+  switchDim('end');
+  for(let cx=-4;cx<=4;cx++)for(let cz=-4;cz<=4;cz++)ensureChunk(cx,cz);
+  const s=endShape(12,0)||[40,30];
+  P.x=12.5;P.z=.5;P.y=s[0]+1.01;P.yaw=Math.PI/2;P.pitch=0;P.vx=P.vy=P.vz=0;P.fallMax=P.y;P.flying=false;
+  ENDS.top=40;playSound('glass',.9,.4);toast('The End');saveWorld(true)}
+function leaveEnd(){
+  if(dim!=='end')return;
+  switchDim('over');
+  clearMobs();clearFx();
+  const sp=P.spawn||findSpawn();
+  for(let cx=(sp[0]>>4)-2;cx<=(sp[0]>>4)+2;cx++)for(let cz=(sp[2]>>4)-2;cz<=(sp[2]>>4)+2;cz++)ensureChunk(cx,cz);
+  P.x=sp[0];P.y=sp[1];P.z=sp[2];P.vx=P.vy=P.vz=0;P.fallMax=P.y;
+  playSound('glass',.9,.5);toast('Overworld');saveWorld(true)}
+function inCell(id){const x=Math.floor(P.x),z=Math.floor(P.z);return getBlock(x,Math.floor(P.y+.1),z)===id||getBlock(x,Math.floor(P.y+.9),z)===id}
+function endPortalTick(dt){
+  if(state!=='playing')return;
+  ENDS.cdT-=dt;
+  if(dim==='over'&&ENDS.cdT<=0&&inCell(B.EPORTAL)){ENDS.cdT=2;enterEnd();return}
+  if(dim==='end'){
+    if(ENDS.cdT<=0&&inCell(B.XPORTAL)){ENDS.cdT=2;const first=!ENDS.won;if(ENDS.dead)ENDS.won=true;leaveEnd();if(first&&ENDS.won&&typeof showEndCredits==='function')showEndCredits();return}
+    if(P.y<-6){
+      if(gameMode==='creative'||P.flying){const s=endShape(12,0)||[40,30];P.x=12.5;P.z=.5;P.y=s[0]+1.01;P.vx=P.vy=P.vz=0;P.fallMax=P.y}
+      else{hurt(1000)}}}}
+{const _c=crabTick;crabTick=function(dt){_c(dt);eprTick(dt);endPortalTick(dt)}}
+try{globalThis.ENDX={ENDS,strongholdPos,endShape,END_PILLARS,EPR,enterEnd,leaveEnd,tryOpenPortal,stampStronghold}}catch(e){}
+
+/* ===== ENDER DRAGON + END CRYSTALS (1.2.2 Snapshot 3) ===== */
+let _DT=null;
+function dragTex(){
+  if(_DT)return _DT;
+  return _DT={body:mobTex(30,24,38,14,951),belly:mobTex(66,52,78,12,952),head:mobTex(38,30,46,14,953),eye:mobTex(214,70,255,6,954),
+    wing:mobTex(46,30,62,22,955),bone:mobTex(24,20,30,8,956),horn:mobTex(200,196,170,10,957),
+    cglass:mobTex(214,110,236,50,958),ccore:mobTex(255,214,255,30,959),cbase:mobTex(30,30,34,10,960)}}
+function buildDragon(m){
+  Object.assign(m,{hp:140,hpMax:140,w:4.4,h:2.8,speed:11,dmg:0,reach:0,ai:drAI,anim:drAnim,noburn:true,passive:true,fleeT:0,
+    st:"circle",stT:0,dives:0,cd:12,fireT:2,ph:Math.random()*6,dying:0,yawP:0,pit:0,rol:0,gT:2});m.cd=12;
+  const T=dragTex(),mats=[],M=t=>{const x=new THREE.MeshBasicMaterial({map:t});mats.push(x);return x};
+  const bd=M(T.body),bl=M(T.belly),hd=M(T.head),ey=M(T.eye),wg=M(T.wing),bn=M(T.bone),hn=M(T.horn);
+  const g=new THREE.Group(),inner=new THREE.Group();inner.position.y=1.4;g.add(inner);
+  inner.add(mkBox(2.6,2.2,5.2,bd,0,0,0),mkBox(2.0,.5,4.6,bl,0,-1.0,0.1));
+  for(let k=0;k<4;k++)inner.add(mkBox(.35,.5,.5,bn,0,1.3,-1.8+k*1.2));            // back spikes
+  const neck=[];let par=inner;
+  for(let k=0;k<4;k++){const p=pivot(0,.35,k===0?2.6:1.15);p.add(mkBox(1.5-k*.1,1.5-k*.1,1.3,k%2?hd:bd,0,0,.3));par.add(p);neck.push(p);par=p}
+  const hp=pivot(0,.1,1.25);par.add(hp);
+  hp.add(mkBox(2.0,1.5,2.0,hd,0,0,.7),mkBox(1.5,.6,1.8,hd,0,-.1,2.2));
+  const jaw=pivot(0,-.55,1.3);jaw.add(mkBox(1.4,.4,1.9,bd,0,-.1,1.0));hp.add(jaw);
+  hp.add(mkBox(.3,.3,.1,ey,-.55,.35,1.72),mkBox(.3,.3,.1,ey,.55,.35,1.72),mkBox(.3,.3,.1,ey,-.5,.45,.0),mkBox(.3,.3,.1,ey,.5,.45,.0));
+  for(const s of[-1,1]){const h=mkBox(.28,.28,1.0,hn,s*.75,.95,.1);h.rotation.x=-.6;hp.add(h)}
+  const tail=[];par=inner;
+  for(let k=0;k<6;k++){const p=pivot(0,0,k===0?-2.5:-1.5);const s=1.7-k*.22;p.add(mkBox(s,s,1.6,k%2?bd:hd,0,0,-.6));par.add(p);tail.push(p);par=p}
+  const wings=[];
+  for(const s of[-1,1]){
+    const w=pivot(s*1.3,.9,.4);w.add(mkBox(4.8,.34,.5,bn,s*2.4,0,0));
+    const mem=mkBox(4.6,.08,3.4,wg,s*2.3,-.02,-1.5);w.add(mem);
+    const fw=pivot(s*4.8,0,0);fw.add(mkBox(4.8,.28,.42,bn,s*2.4,0,0),mkBox(4.6,.08,3.0,wg,s*2.4,-.02,-1.3));w.add(fw);
+    inner.add(w);wings.push({p:w,f:fw,s})}
+  m.parts={inner,neck,hp,jaw,tail,wings};m.mats=mats;return g}
+function drAnim(m,w,amp,dxp,dzp,dist){
+  const p=m.parts,now=performance.now()/1000,dt=Math.max(.001,Math.min(.1,now-(m.lastA||now-.016)));m.lastA=now;
+  const fl=m.st==='perch'?5.5:m.st==='dive'?2.2:3.1,t=now*fl+m.ph;
+  const flap=m.st==='dive'?.2:Math.sin(t)*.65;
+  for(const wg of p.wings){wg.p.rotation.z=wg.s*(flap+.12);wg.f.rotation.z=wg.s*(Math.sin(t-.9)*.45)}
+  for(let k=0;k<p.neck.length;k++){p.neck[k].rotation.x=-.12+Math.sin(now*1.4+k*.5)*.05;p.neck[k].rotation.y=Math.sin(now*.8+k)*.06}
+  for(let k=0;k<p.tail.length;k++){p.tail[k].rotation.y=Math.sin(now*1.6-k*.7)*.22;p.tail[k].rotation.x=Math.sin(now*1.2-k*.5)*.08}
+  p.jaw.rotation.x=m.st==='perch'||m.st==='dive'?.35+Math.sin(now*6)*.1:.06;
+  const hs=Math.hypot(m.vx,m.vz)+.01,tp=Math.atan2(-m.vy,hs);m.pit+=(tp*.8-m.pit)*Math.min(1,dt*3);
+  const dy=angDiff(m.yawP,m.yaw)/dt;m.yawP=m.yaw;m.rol+=(Math.max(-.6,Math.min(.6,-dy*.12))-m.rol)*Math.min(1,dt*3);
+  p.inner.rotation.x=m.pit;p.inner.rotation.z=m.rol;
+  p.inner.position.y=1.4+Math.sin(t)*.25*(m.st==='perch'?.5:1);
+  if(m.st==='perch'||m.dying){const ty=Math.atan2(dxp,dzp);if(!m.dying)m.yaw+=angDiff(m.yaw,ty)*Math.min(1,dt*2.2)}
+  if(m.dying){p.inner.rotation.z+=Math.sin(now*40)*.04;p.inner.position.x=Math.sin(now*37)*.18}else p.inner.position.x=0}
+function drAI(m,dt,dxp,dzp,dist){
+  const top=ENDS.top||40,E=ENDS;
+  m.stT+=dt;m.gT-=dt;
+  if(m.gT<=0){m.gT=4+Math.random()*4;try{mobSound('growl',.9,.35)}catch(e){}}
+  const alive=cryCount();
+  if(!m.dying&&alive>0&&m.hp<m.hpMax)m.hp=Math.min(m.hpMax,m.hp+alive*.45*dt);
+  if(m.dying){
+    m.dying+=dt;m.vy=-.8+30*dt;
+    if(Math.random()<dt*30)spawnColorParticles(m.x+(Math.random()-.5)*5,m.y+1+Math.random()*2,m.z+(Math.random()-.5)*5,.8,.3,1,2,1.1);
+    if(m.dying>5)dragonDefeated(m);
+    return[0,0,0]}
+  const tx0=P.x,ty0=P.y+.9,tz0=P.z;
+  let tx,ty,tz,spd=m.speed,vmax=6,pw=!(difficulty==='peaceful'||gameMode==='creative');
+  if(m.st==='circle'){
+    m.cd-=dt;const a=Math.atan2(m.z,m.x)+.55,R=24;tx=Math.cos(a)*R;tz=Math.sin(a)*R;ty=top+24+Math.sin(performance.now()/1000*.5+m.ph)*4;
+    if(m.cd<=0){m.st=(m.dives>=2||alive===0&&m.dives>=1)?'perch':'dive';m.stT=0;m.dives+=m.st==='dive'?1:0;if(m.st==='perch'){m.fireT=2.5;toast('The dragon is landing!')}}}
+  else if(m.st==='dive'){
+    tx=tx0;ty=ty0;tz=tz0;spd=17;vmax=16;
+    const d3=Math.hypot(m.x-tx0,m.y+1.4-ty0,m.z-tz0);
+    if(d3<3.6&&pw&&hurtCool<=0&&P.hp>0){hurtB(mobDmg(6),m.x,m.z);hurtCool=.9;const l=Math.hypot(dxp,dzp)||1;P.vx=dxp/l*9;P.vz=dzp/l*9;P.vy=Math.max(P.vy,6);kbT=.3;P.onGround=false}
+    if(d3<3.6||m.stT>6||(m.y+1.4<top+3&&m.stT>1.5)){m.st='circle';m.stT=0;m.cd=7+Math.random()*4}}
+  else{ // perch: hover over the centre, spit fireballs
+    tx=0;tz=0;ty=top+3.2;spd=Math.min(11,Math.hypot(m.x,m.z)*1.3+1);vmax=5;
+    m.fireT-=dt;if(m.fireT<=0){m.fireT=2.4;if(pw&&dist<60)hellFireball(m,true)}
+    if(m.stT>12){m.st='circle';m.stT=0;m.cd=9;m.dives=0}}
+  const dx=tx-m.x,dz=tz-m.z,hd=Math.hypot(dx,dz)||1;
+  m.vy=Math.max(-vmax,Math.min(vmax,(ty-(m.y+1.4))*(m.st==='dive'?3:.9)))+30*dt;
+  return[dx/hd,dz/hd,m.st==='perch'&&hd<2?0:spd]}
+function cryCount(){let n=0;for(const m of mobs)if(m.type==='crystal'&&!m.dead)n++;return n}
+function buildCrystal(m){
+  Object.assign(m,{hp:1,hpMax:1,w:1.5,h:2.1,speed:0,dmg:0,reach:0,passive:true,fleeT:0,noburn:true,anim:crAnim,ph:Math.random()*6});
+  const T=dragTex(),mats=[],M=t=>{const x=new THREE.MeshBasicMaterial({map:t});mats.push(x);return x};
+  const g=new THREE.Group(),core=new THREE.Group();core.position.y=1.15;
+  const o=mkBox(1.1,1.1,1.1,M(T.cglass),0,0,0),i=mkBox(.55,.55,.55,M(T.ccore),0,0,0);core.add(o,i);g.add(core,mkBox(1.3,.35,1.3,M(T.cbase),0,.18,0));
+  m.parts={core,o,i};m.mats=mats;return g}
+function crAnim(m){const t=performance.now()/1000+m.ph,c=m.parts.core;c.rotation.y=t*1.6;c.rotation.x=.6+Math.sin(t)*.15;c.position.y=1.15+Math.sin(t*1.7)*.18;m.parts.i.rotation.y=-t*2.4}
+MOBX.dragon={build:buildDragon};MOBX.crystal={build:buildCrystal};
+{const _mm=mobMove;mobMove=function(m,dx,dy,dz){
+  if(m.type==='dragon'){m.x+=dx;m.y+=dy;m.z+=dz;m.onGround=false;return false}
+  if(m.type==='crystal'){m.vx=m.vy=m.vz=0;return false}
+  return _mm(m,dx,dy,dz)}}
+{const _hm=hitMob;hitMob=function(m){
+  if(m.dying)return;
+  _hm(m);
+  if(m.type==='dragon'){m.kb=0;m.vx=m.vy=m.vz=0;m.fleeT=0}}}
+{const _md=mobDrops;mobDrops=function(m){
+  if(m.type==='dragon'){if(m.dying)return;m.dead=false;m.dying=.001;m.hp=0;m.hit=.5;toast('The Ender Dragon is dying!');try{mobSound('growl',1,.25)}catch(e){}return}
+  if(m.type==='crystal'){crystalBoom(m);return}
+  return _md(m)}}
+function crystalBoom(m){
+  m.dead=true;m.deadT=.6;m.g.visible=false;
+  if(m.idx!==undefined)ENDS.cr&=~(1<<m.idx);
+  spawnColorParticles(m.x,m.y+1.2,m.z,1,.5,1,30,2.6);spawnColorParticles(m.x,m.y+1.2,m.z,1,.95,.8,16,1.8);playSound('stone',1,.3);
+  const d=Math.hypot(P.x-m.x,P.y+.9-(m.y+1.2),P.z-m.z);
+  if(state==='playing'&&gameMode==='survival'&&d<6&&hurtCool<=0){hurtB(mobDmg(Math.max(2,Math.ceil(8*(1-d/6)))),m.x,m.z);hurtCool=.7;const l=Math.hypot(P.x-m.x,P.z-m.z)||1;P.vx+=(P.x-m.x)/l*8;P.vz+=(P.z-m.z)/l*8;P.vy=Math.max(P.vy,5);kbT=.3;P.onGround=false}
+  for(const o of mobs)if(o.type==='dragon'&&!o.dying&&!o.dead&&Math.hypot(o.x-m.x,o.y-m.y,o.z-m.z)<16){o.hp-=10;o.hit=.4;if(o.hp<=0){o.hp=0.5}}}
+function dragonDefeated(m){
+  m.dead=true;m.deadT=.5;m.dying=0;ENDS.dead=true;ENDS.hp=0;
+  const top=endShape(0,0)[0];
+  for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)if(i||j)setBlock(i,top,j,B.XPORTAL);
+  setBlock(0,top+4,0,B.DEGG);remeshDirtyNear(0,0);
+  spawnColorParticles(m.x,m.y+1.5,m.z,.9,.5,1,60,3.5);spawnColorParticles(m.x,m.y+1.5,m.z,1,1,1,30,2.5);playSound('stone',1,.25);
+  giveXP(5000,m.x,m.y,m.z);toast('The Ender Dragon is defeated! Step into the exit portal.');saveWorld(true)}
+
+// ---------- End island tick: spawn boss/crystals/endermen, boss bar ----------
+let _bar=null,_barIn=null;
+function bossBar(show,f){
+  try{
+    if(!_bar){_bar=document.createElement('div');_bar.style.cssText='position:fixed;left:50%;top:max(14px,env(safe-area-inset-top,0px));transform:translateX(-50%);width:min(340px,72vw);z-index:40;pointer-events:none;text-align:center;font:700 12px system-ui,sans-serif;color:#f0d8ff;text-shadow:0 1px 2px #000;display:none';
+      _bar.innerHTML='<div>Ender Dragon</div><div style="margin-top:3px;height:9px;background:#1a0f24;border:2px solid #000;box-sizing:border-box"><div id="bbin" style="height:100%;width:100%;background:#c43cff"></div></div>';
+      document.body.appendChild(_bar);_barIn=_bar.querySelector('#bbin')}
+    _bar.style.display=show?'block':'none';if(show&&_barIn)_barIn.style.width=Math.max(0,Math.min(100,f*100))+'%'}catch(e){}}
+function endTick(dt){
+  if(dim!=='end'||state!=='playing'){bossBar(false);return}
+  if(!ENDS.setup){
+    ENDS.setup=true;
+    for(let k=0;k<8;k++)if(ENDS.cr&(1<<k)){const p=END_PILLARS[k];spawnMob('crystal',p.x+.5,40+p.h+1,p.z+.5);mobs[mobs.length-1].idx=k}
+    if(!ENDS.dead){spawnMob('dragon',-10,ENDS.top+30,-34);const d=mobs[mobs.length-1];if(ENDS.hp>0)d.hp=Math.min(d.hpMax,ENDS.hp)}
+    else if(!ENDS.won||true){}
+    if(gameMode==='creative'&&!ENDS.dead){const top=endShape(0,0)[0];for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)if(i||j)setBlock(i,top,j,B.XPORTAL);remeshDirtyNear(0,0)}
+    if(!ENDS.dead&&gameMode==='survival')toast('Destroy the end crystals on the pillars, then defeat the dragon!')}
+  let dr=null;for(const m of mobs)if(m.type==='dragon'&&!m.dead){dr=m;break}
+  if(dr&&!dr.dying)ENDS.hp=dr.hp;
+  bossBar(!!dr,dr?dr.hp/dr.hpMax:0);
+  // healing beams (particles)
+  if(dr&&!dr.dying){ENDS.bT=(ENDS.bT||0)-dt;if(ENDS.bT<=0){ENDS.bT=.15;for(const c of mobs)if(c.type==='crystal'&&!c.dead&&dr.hp<dr.hpMax){const f=Math.random();spawnColorParticles(c.x+(dr.x-c.x)*f,c.y+1.2+(dr.y+1.4-c.y-1.2)*f,c.z+(dr.z-c.z)*f,1,.4,1,1,.5)}}}
+  // endermen
+  let en=0;for(const m of mobs)if(m.type==='enderman'&&!m.dead)en++;
+  if(difficulty!=='peaceful'&&en<2&&Math.random()<dt*.12){
+    const a=Math.random()*6.283,r=6+Math.random()*22,x=Math.floor(Math.cos(a)*r),z=Math.floor(Math.sin(a)*r),s=endShape(x,z);
+    if(s&&Math.hypot(x-P.x,z-P.z)>20){try{spawnMob('enderman',x+.5,s[0]+1.01,z+.5)}catch(e){}}}}
+{const _c=crabTick;crabTick=function(dt){_c(dt);endTick(dt)}}
+
+// ---------- credits / victory screen ----------
+function showEndCredits(){
+  try{
+    const o=document.createElement('div');o.style.cssText='position:fixed;inset:0;z-index:200;background:radial-gradient(ellipse at 50% 40%,#2a1244,#07030d 75%);color:#efe3ff;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px;font-family:system-ui,sans-serif;overflow:auto';
+    o.innerHTML='<div style="font-size:clamp(26px,6vw,46px);font-weight:800;letter-spacing:.04em;text-shadow:0 0 18px #b050ff">You beat the game!</div>'+
+      '<div style="margin-top:14px;max-width:460px;line-height:1.55;opacity:.9">You travelled through the stronghold, crossed into the End, shattered the crystals and brought down the Ender Dragon. The world is yours now.</div>'+
+      '<div style="margin-top:18px;opacity:.65;font-size:13px">Blockworld 1.2.2 Snapshot 3</div>'+
+      '<button id="ecb" style="margin-top:26px;padding:12px 30px;border:0;border-radius:8px;background:#9a3cf0;color:#fff;font-size:16px;font-weight:700;cursor:pointer">Keep playing</button>';
+    document.body.appendChild(o);const b=o.querySelector('#ecb');
+    const close=()=>{try{o.remove()}catch(e){}};if(b)b.onclick=close;setTimeout(close,45000);
+    try{playSound('pop',.6,.6)}catch(e){}}catch(e){}}
+try{globalThis.DRAGX={kill:m=>{m.hp=0;m.dead=true;m.deadT=0;mobDrops(m)},drAI,buildDragon,cryCount,dragonDefeated,showEndCredits}}catch(e){}
 
 // ================= TEXTURE PACKS: menu screen, built-in packs, .zip (Minecraft resource pack) import =================
 const TP={W:atlasCanvas.width,H:atlasCanvas.height,cur:'default',user:[],items:{},tiles:null,busy:false,mem:[]};
@@ -8475,7 +8852,7 @@ function startWorld(meta,data){
   worldMeta=meta;gameMode=meta.mode||'survival';difficulty=meta.diff||(data&&data.diff)||'normal';worldGen=(data&&data.player)?(data.gen||meta.gen||1):(meta.gen||(/Snapshot [345]$/.test(meta.ver||'')?6:1));resetWorld(meta.seed);inv.fill(null);
   P.flying=false;clearFx();refreshFlyBtn();P.vx=P.vy=P.vz=0;kbT=0;
   if(data&&data.player){
-    restoreEdits(data.edits||[]);(data.doors||[]).forEach(e=>Array.isArray(e)?dAx.set(e[0],e[1]):dAx.set(e,1));restoreChests(data.chests);restoreFurn(data.furn);if(data.nether)dimStash.nether=data.nether;armorRestore(data.armor);if(data.dim==='nether')switchDim('nether');gameT=typeof data.time==='number'?data.time:.3;P.spawn=data.spawn||findSpawn();P.bedPos=data.bed||null;const pl=data.player;
+    restoreEdits(data.edits||[]);(data.doors||[]).forEach(e=>Array.isArray(e)?dAx.set(e[0],e[1]):dAx.set(e,1));restoreChests(data.chests);restoreFurn(data.furn);if(data.nether)dimStash.nether=data.nether;armorRestore(data.armor);if(data.end)dimStash.end=data.end;if(data.es)Object.assign(ENDS,data.es);if(data.dim==='nether'||data.dim==='end')switchDim(data.dim);gameT=typeof data.time==='number'?data.time:.3;P.spawn=data.spawn||findSpawn();P.bedPos=data.bed||null;const pl=data.player;
     P.x=pl.x;P.y=pl.y;P.z=pl.z;P.yaw=pl.yaw||0;P.pitch=pl.pitch||0;P.hp=pl.hp>0?pl.hp:20;
     (pl.inv||[]).forEach((s,i)=>{if(s&&i<36)inv[i]={id:s[0],n:s[1],d:s[2]||0}});sel=pl.sel||0;
   }else{
